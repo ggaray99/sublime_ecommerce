@@ -176,13 +176,19 @@ describe("creating and editing numbered designs (PGlite)", () => {
     assert.equal((await create(id)).name, "Fútbol 02", "renaming never frees or moves a number");
   });
 
-  it("changing the themes keeps the number and its theme", async () => {
+  it("unticking the numbering theme keeps the name, number, theme and slug, and never links it back", async () => {
     const id = await theme("Autos");
     const other = await theme("Rutas");
     const design = await create(id);
-    await repo.updateDesign(admin, design.id, { ...input(id), name: design.name, slug: design.slug, themeIds: [other], nameMode: undefined, nameThemeId: undefined });
+    const edit = (themeIds) =>
+      repo.updateDesign(admin, design.id, { ...input(id), name: design.name, slug: design.slug, themeIds, nameMode: undefined, nameThemeId: undefined });
+    await edit([other]);
+    await edit([other]); // a later save does not bring the numbering theme back
     const saved = await repo.getDesign(design.id);
-    assert.deepEqual([saved.themeIds, saved.nameThemeId, saved.nameNumber, saved.name, saved.nameSource], [[other], id, 1, "Autos 01", "auto"]);
+    assert.deepEqual(
+      [saved.themeIds, saved.nameThemeId, saved.nameNumber, saved.name, saved.slug, saved.nameSource],
+      [[other], id, 1, "Autos 01", design.slug, "auto"],
+    );
     assert.equal((await create(id)).name, "Autos 02");
   });
 

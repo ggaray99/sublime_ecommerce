@@ -28,6 +28,14 @@ Proposal: Claude Doc "Nombres automáticos por categoría: auditoría y propuest
   10. "No modificar Custom Lab."
 - **S12 (stage 2 scope)** "Implementar únicamente el flujo de creación y edición de diseños en `/admin/disenos`." "Incorporar la selección de temática para el nombre." "Mostrar una vista previa del nombre generado." "Permitir editar el nombre manualmente." "Mantener la asociación con múltiples temáticas." "Generar el slug a partir del nombre final al crear." "Si el nombre se edita posteriormente, conservar el slug existente." "Manejar colisiones de slug con el sufijo previsto en la etapa 1." "Mantener el grupo y número históricos aunque se cambie posteriormente el nombre o las temáticas." Restrictions: "No modificar productos: eso corresponde a la etapa 3." "No modificar carrito, checkout, pedidos, precios, variantes, SKU, stock ni soportes." "No desplegar ni ejecutar migraciones en staging o producción." "Mantener el diseño actual del panel administrativo."
 - **S13 (stage 2 checks)** Tests for: "Primera carga de una temática." "Numeración con diseños existentes." "Diseño archivado incluido en la secuencia." "Nombre automático." "Nombre propio." "Nombre propio coincidente con uno automático." "Nombre vacío o sin caracteres alfanuméricos." "Cambio posterior de nombre." "Cambio posterior de temática." "Colisión de slug." "Dos altas simultáneas." "Fallo de alta sin consumir un número." Plus "Ejecutar suite completa, lint y build contra una base local migrada." and "Realizar una revisión independiente de los cambios." "Detenerse al finalizar esta etapa y esperar revisión antes de avanzar a la etapa 3."
+- **S14 (stage 2 review decisions, 2026-11-28)**
+  1. "Permitir que Facu destilde la temática que originalmente se utilizó para generar el nombre."
+  2. "La temática de numeración y el número de carga deben conservarse permanentemente como datos históricos."
+  3. "Las temáticas actuales deben poder modificarse libremente."
+  4. "Quitar una temática no debe modificar el nombre, el número ni el slug."
+  5. "No volver a asociar automáticamente una temática que Facu haya quitado."
+  6. "Diferenciar visualmente en la edición la temática histórica de numeración y las temáticas actuales, para evitar confusiones."
+  7. "Sobre la vista previa de una temática nueva, indicar que el número mostrado es estimativo y que el definitivo se asigna al guardar."
 - **S10 (process)** "commits separados y revisables, respetando el orden de las cuatro etapas de la propuesta." "No avances automáticamente de una etapa a la siguiente sin presentar sus resultados y permitir la revisión." "Todavía no desplegar en producción."
 
 ## Tasks
@@ -35,7 +43,7 @@ Proposal: Claude Doc "Nombres automáticos por categoría: auditoría y propuest
 | ID | Specs | Stage | Route | Status | Commit |
 |---|---|---|---|---|---|
 | T1 | S1, S2, S3, S4, S7, S8, S9 | 1. Migration + numbering service | inline (no writer reason); independent verifier (risk items 1, 4) | done, reviewed by owner | `e8dce05` |
-| T2 | S1, S4, S7, S8, S11, S12, S13 | 2. Designs (validation, repository, action, form) | inline (no writer reason); independent verifier (risk item 4) | in review | see Log L8 |
+| T2 | S1, S4, S7, S8, S11, S12, S13, S14 | 2. Designs (validation, repository, action, form) | inline (no writer reason); independent verifier (risk item 4) | done, approved by owner | `d90e0ee` + follow-up (L12) |
 | T3 | S2, S4, S5, S6, S7, S8 | 3. Products (+ "Nueva categoría…") | — | waiting | — |
 | T4 | S10 | 4. QA on staging (when told) | — | waiting | — |
 
@@ -88,3 +96,8 @@ Proposal: Claude Doc "Nombres automáticos por categoría: auditoría y propuest
   - On edit the admin can untick the name theme. Its link drops, but the number and its theme are kept. S1 ("debe quedar asociada") and S12 ("aunque se cambie ... las temáticas") need a decision.
   - The preview for a new theme assumes 01. Existing "<label> NN" names can start it higher; the saved name is always the real one.
   - If storing the file fails after the insert, the draft is deleted and its number stays consumed. This leaves a gap, which the rules allow.
+- **L11 (2026-11-28, user review, verbatim excerpt):** "La revisión de la etapa 2 es favorable." Decisions quoted in S14. "No modificar el alcance de la etapa 2 ni realizar despliegues. Registrar estas decisiones en `odd/tasks/auto-naming.md`." "Con esto, la etapa 2 queda aprobada. Detenerse y esperar instrucciones antes de comenzar la etapa 3." This resolves L10 point 1 (S1 vs S12): the numbering theme is historical, and the current themes are free. The gap on a failed file store stays as is.
+- **L12 (T2 follow-up for S14):**
+  - S14.1–5 already held in `d90e0ee`: `updateDesign` links only the posted themes and never touches `name_theme_id`, `name_number`, the name or the slug. The test "unticking the numbering theme…" now also asserts the slug and a second save that does not link the theme back.
+  - S14.6: in the edit form, the themes fieldset is titled "Temáticas actuales". It shows "Temática de numeración (histórica): <label>", and the numbering theme's chip carries a "Numeración" badge.
+  - S14.7: with "Nueva temática…" and a label that matches no existing theme, the hint reads "Número estimativo: el definitivo se asigna al guardar."

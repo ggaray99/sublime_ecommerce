@@ -263,11 +263,14 @@ function ThemesField({
   themes,
   checked,
   newTheme,
+  numberingTheme = null,
 }: {
   state: AdminFormState;
   themes: ThemeOption[];
   checked: string[];
   newTheme: string;
+  /** Editing: the theme the design was numbered with; historical, it never changes. */
+  numberingTheme?: { id: string; label: string } | null;
 }) {
   const id = useId();
   const error = state.fields?.themeIds;
@@ -275,15 +278,25 @@ function ThemesField({
   return (
     <fieldset
       className="admin-fieldset design-form__themes"
-      aria-describedby={[themes.length ? "" : `${id}-empty`, error ? `${id}-error` : ""].filter(Boolean).join(" ") || undefined}
+      aria-describedby={
+        [numberingTheme ? `${id}-numbering` : "", themes.length ? "" : `${id}-empty`, error ? `${id}-error` : ""].filter(Boolean).join(" ") ||
+        undefined
+      }
     >
-      <legend>Temáticas</legend>
+      <legend>{numberingTheme ? "Temáticas actuales" : "Temáticas"}</legend>
+      {numberingTheme && (
+        <p className="field__hint" id={`${id}-numbering`}>
+          Temática de numeración (histórica): <strong>{numberingTheme.label}</strong>. No cambia nunca. Las marcadas son las temáticas
+          actuales: quitar o sumar cualquiera no cambia el nombre, el número ni la URL.
+        </p>
+      )}
       {themes.length > 0 ? (
         <div className="design-form__chips">
           {themes.map((theme) => (
             <label key={theme.id} className="design-chip">
               <input name="themes" type="checkbox" value={theme.id} defaultChecked={checked.includes(theme.id)} />
               {theme.label}
+              {theme.id === numberingTheme?.id && <span className="badge badge--pending">Numeración</span>}
             </label>
           ))}
         </div>
@@ -483,7 +496,9 @@ function DesignNameField({
         <p className="field__hint" id={hintId}>
           {creating
             ? auto
-              ? "Nombre automático: el número se confirma al guardar. Podés escribir otro; igual toma el número."
+              ? themeChoice === NEW_GROUP_OPTION && !existingNew
+                ? "Número estimativo: el definitivo se asigna al guardar. Podés escribir otro nombre; igual toma el número."
+                : "Nombre automático: el número se confirma al guardar. Podés escribir otro; igual toma el número."
               : "Nombre propio: el diseño igual toma el próximo número de su temática."
             : loadNumber
               ? `Número de carga: ${loadNumber}. Cambiar el nombre no cambia el número ni la URL.`
@@ -534,6 +549,7 @@ export function DesignForm({
   generatedName = null,
   loadNumber = null,
   nameSource = "custom",
+  numberingTheme = null,
 }: {
   mode: "create" | "edit";
   designId?: string;
@@ -549,6 +565,8 @@ export function DesignForm({
   loadNumber?: string | null;
   /** Editing: the saved name's source. */
   nameSource?: NameSource;
+  /** Editing: the theme the design was numbered with, shown apart from the current themes. */
+  numberingTheme?: { id: string; label: string } | null;
 }) {
   const [state, action, pending] = useActionState(mode === "create" ? createDesignAction : updateDesignAction, {});
   const [clientNameError, setClientNameError] = useState<ReturnType<typeof nameProblem>>(null);
@@ -601,7 +619,7 @@ export function DesignForm({
           <Field name="categoryId" label="Categoría" state={state} defaultValue={value("categoryId")} options={categoryOptions} />
           <Field name="description" label="Descripción" state={state} defaultValue={value("description")} multiline />
         </div>
-        <ThemesField key={themesKey} state={state} themes={themes} checked={themeIds} newTheme={newTheme} />
+        <ThemesField key={themesKey} state={state} themes={themes} checked={themeIds} newTheme={newTheme} numberingTheme={numberingTheme} />
       </div>
       <KindsField key={`${kinds.join(",")}|${colorsKey}`} state={state} checked={kinds} colors={colors} kindColors={kindColors} />
       {mode === "create" && (

@@ -96,6 +96,7 @@ async function DesignAdmin({ params, searchParams }: Pick<Props, "params" | "sea
           generatedName={generatedName}
           loadNumber={generatedName}
           nameSource={design.nameSource}
+          numberingTheme={design.nameThemeId && design.nameThemeLabel ? { id: design.nameThemeId, label: design.nameThemeLabel } : null}
         />
       </section>
 
