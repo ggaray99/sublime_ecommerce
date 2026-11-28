@@ -1,5 +1,6 @@
 import { isMockupKind, MOCKUP_KIND_LABELS, MOCKUP_KINDS, type MockupKind } from "../../lib/designs/kinds.ts";
 import type { GarmentColor } from "../../lib/designs/mockups.ts";
+import { hasAlphanumeric, NAME_NEEDS_ALPHANUMERIC, NEW_GROUP_OPTION, type NameSource } from "../../lib/naming.ts";
 import { slugify } from "../admin/validation.ts";
 import type { FieldErrors, Validated } from "../customers/validation.ts";
 
@@ -16,6 +17,14 @@ export type DesignInput = {
   colors: Partial<Record<MockupKind, string[]>>;
   /** The design's themes (temáticas), as design_themes ids in the order of the theme list. */
   themeIds: string[];
+  /**
+   * Only when creating from the admin form: the theme that numbers the design
+   * ("Perros 04") and whether the name is the generated one (`name` and an empty
+   * `slug` are then filled in by the database) or the one written by hand. Without
+   * `nameMode` the design is created with its name as given and no number.
+   */
+  nameThemeId?: string | null;
+  nameMode?: NameSource;
 };
 
 /** The colors each kind's base product comes in (listKindColors); kinds without colors are missing. */
@@ -51,12 +60,33 @@ function postedColors(data: Data, kind: MockupKind): string[] {
  */
 export function parseDesignInput(data: Data, kindColors: KindColors = {}, themes?: readonly { id: string }[]): Validated<DesignInput> {
   const errors: FieldErrors<DesignInput> = {};
-  const name = str(data, "name");
-  if (!name) errors.name = "Poné un nombre para el diseño.";
-  else if (name.length > 120) errors.name = "El nombre puede tener hasta 120 caracteres.";
+  // Automatic names (odd/tasks/auto-naming.md): only the create form sends nameMode.
+  const nameMode: NameSource | undefined = data.nameMode === "auto" ? "auto" : data.nameMode === "custom" ? "custom" : undefined;
+  const nameTheme = str(data, "nameTheme") || str(data, "nameThemeId");
+  // A theme typed in the form is created on save (see the create action), so it has no id yet.
+  const nameThemeId = nameTheme && nameTheme !== NEW_GROUP_OPTION ? nameTheme : null;
+  if (nameMode) {
+    if (!nameTheme) errors.nameThemeId = "Elegí la temática que numera el diseño.";
+    else if (nameThemeId && (!THEME_ID.test(nameThemeId) || (themes && !themes.some((theme) => theme.id === nameThemeId)))) {
+      errors.nameThemeId = "Elegí una temática de la lista.";
+    }
+  }
 
-  const slug = str(data, "slug").toLowerCase() || slugify(name);
-  if (!SLUG.test(slug) || slug.length > 80) errors.slug = "Usá solo minúsculas, números y guiones (ej.: gato-astronauta).";
+  // The automatic name and, when left blank, the slug come from the database.
+  const name = nameMode === "auto" ? "" : str(data, "name");
+  if (nameMode !== "auto") {
+    if (!name) errors.name = "Poné un nombre para el diseño.";
+    else if (name.length > 120) errors.name = "El nombre puede tener hasta 120 caracteres.";
+    else if (!hasAlphanumeric(name)) errors.name = NAME_NEEDS_ALPHANUMERIC;
+  }
+
+  const postedSlug = str(data, "slug").toLowerCase();
+  // Creating with a number, a blank slug is made from the final name (with a "-2"… suffix if taken).
+  const slug = postedSlug || (nameMode ? "" : slugify(name));
+  if ((slug || !nameMode) && (!SLUG.test(slug) || slug.length > 80)) errors.slug = "Usá solo minúsculas, números y guiones (ej.: gato-astronauta).";
+  else if (!slug && nameMode === "custom" && !errors.name && !slugify(name)) {
+    errors.slug = "Escribí la URL: el nombre no tiene letras que sirvan para armarla.";
+  }
 
   const description = str(data, "description");
   if (description.length > MAX_DESCRIPTION) errors.description = `La descripción puede tener hasta ${MAX_DESCRIPTION} caracteres.`;
@@ -93,5 +123,6 @@ export function parseDesignInput(data: Data, kindColors: KindColors = {}, themes
   const themeIds = themes ? themes.map((theme) => theme.id).filter((id) => pickedThemes.includes(id)) : [...new Set(pickedThemes)];
 
   if (Object.keys(errors).length) return { ok: false, errors };
-  return { ok: true, value: { name, slug, description, categoryId, kinds, colors, themeIds } };
+  const naming = nameMode ? { nameMode, nameThemeId } : {};
+  return { ok: true, value: { name, slug, description, categoryId, kinds, colors, themeIds, ...naming } };
 }

@@ -6,6 +6,7 @@ import { catalogChanged, dataError, formValues, requireAdmin, type AdminFormStat
 import { getDesignRepository } from "@/server/admin/session";
 import { createDesignWithFile, deleteDesignWithFiles, replaceDesignFile, type DesignFlowDeps } from "@/server/designs/admin-flow";
 import type { DesignFileCheck } from "@/lib/designs/upload";
+import { NEW_GROUP_OPTION } from "@/lib/naming";
 import { checkDesignFile, deleteDesignFiles, DesignFileError, prepareDesignFile, storeDesignFiles } from "@/server/designs/files";
 import type { Admin } from "@/server/admin/repository";
 import { parseThemeLabel } from "@/server/designs/themes";
@@ -33,7 +34,7 @@ const designPaths = (id?: string) => ["/admin/disenos", ...(id ? [`/admin/diseno
  * against the base products' and themes against the theme list. An optional
  * "newTheme" label is validated here and created on save (see addNewTheme).
  */
-async function readForm(form: FormData) {
+async function readForm(form: FormData, creating: boolean) {
   const kinds = form.getAll("kinds").map(String);
   const colors = Object.fromEntries(MOCKUP_KINDS.map((kind) => [`colors-${kind}`, form.getAll(`colors-${kind}`).map(String)]));
   const themes = form.getAll("themes").map(String);
@@ -45,13 +46,24 @@ async function readForm(form: FormData) {
   };
   const repo = getDesignRepository();
   const [kindColors, themeList] = await Promise.all([repo.listKindColors(), repo.listThemes()]);
-  const parsed = parseDesignInput({ ...values, kinds, ...colors, themes }, kindColors, themeList);
+  // Only a new design takes a number (odd/tasks/auto-naming.md); editing keeps it.
+  const naming = creating ? {} : { nameMode: undefined, nameTheme: undefined };
+  const parsed = parseDesignInput({ ...values, kinds, ...colors, themes, ...naming }, kindColors, themeList);
   const newTheme = values.newTheme?.trim() ? parseThemeLabel(values.newTheme) : null;
+  // "Nueva temática…" in the name theme selector: the typed theme numbers the design.
+  const newNameTheme = creating && values.nameTheme === NEW_GROUP_OPTION ? parseThemeLabel(values.nameNewTheme ?? "") : null;
   const errors = {
     ...(parsed.ok ? {} : parsed.errors),
     ...(newTheme && !newTheme.ok ? { newTheme: newTheme.error } : {}),
+    ...(newNameTheme && !newNameTheme.ok ? { nameNewTheme: newNameTheme.error } : {}),
   };
-  return { values, parsed, newTheme: newTheme?.ok ? newTheme.label : null, errors: Object.keys(errors).length ? errors : null };
+  return {
+    values,
+    parsed,
+    newTheme: newTheme?.ok ? newTheme.label : null,
+    newNameTheme: newNameTheme?.ok ? newNameTheme.label : null,
+    errors: Object.keys(errors).length ? errors : null,
+  };
 }
 
 /**
@@ -79,7 +91,7 @@ function flowError(error: unknown, values?: Record<string, string>): AdminFormSt
 
 export async function createDesignAction(_state: AdminFormState, form: FormData): Promise<AdminFormState> {
   const admin = await requireAdmin();
-  const { values, parsed, newTheme, errors } = await readForm(form);
+  const { values, parsed, newTheme, newNameTheme, errors } = await readForm(form, true);
   if (!storageReady()) return { error: NO_STORAGE, values };
   const bytes = await readFile(form);
   if (!parsed.ok || errors || !bytes) {
@@ -88,7 +100,8 @@ export async function createDesignAction(_state: AdminFormState, form: FormData)
 
   let created;
   try {
-    const input = await addNewTheme(admin, parsed.value, newTheme);
+    let input = await addNewTheme(admin, parsed.value, newTheme);
+    if (newNameTheme) input = { ...input, nameThemeId: (await getDesignRepository().createTheme(admin, newNameTheme)).id };
     created = await createDesignWithFile(flowDeps(), admin, input, bytes, { publish: values.publish === "on" });
   } catch (error) {
     return flowError(error, values);
@@ -99,7 +112,7 @@ export async function createDesignAction(_state: AdminFormState, form: FormData)
 
 export async function updateDesignAction(_state: AdminFormState, form: FormData): Promise<AdminFormState> {
   const admin = await requireAdmin();
-  const { values, parsed, newTheme, errors } = await readForm(form);
+  const { values, parsed, newTheme, errors } = await readForm(form, false);
   if (!parsed.ok || errors) return { fields: errors ?? {}, values };
   const id = values.designId ?? "";
   let input;

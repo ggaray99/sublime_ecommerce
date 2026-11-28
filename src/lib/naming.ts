@@ -19,3 +19,26 @@ export function formatNameNumber(number: number): string {
 export function autoName(label: string, number: number): string {
   return `${label} ${formatNameNumber(number)}`;
 }
+
+/** The value of the "new theme / new category…" option in a group selector. */
+export const NEW_GROUP_OPTION = "nueva";
+
+/** Shown in the form and returned by the server for a name without letters or numbers. */
+export const NAME_NEEDS_ALPHANUMERIC = "El nombre necesita al menos una letra o un número.";
+
+/** Whether a name has at least one letter or digit, in any alphabet. */
+export function hasAlphanumeric(name: string): boolean {
+  return /[\p{L}\p{N}]/u.test(name);
+}
+
+/**
+ * The group label a hand-written name looks generated from ("perros 09" → "Perros"),
+ * or null. Such a name is allowed, but that group's sequence may produce it again.
+ */
+export function automaticLabelOf(name: string, labels: readonly string[]): string | null {
+  const trimmed = name.trim().replace(/\s+/g, " ").toLocaleLowerCase("es");
+  return labels.find((label) => {
+    const prefix = `${label.toLocaleLowerCase("es")} `;
+    return trimmed.startsWith(prefix) && /^[0-9]{1,9}$/.test(trimmed.slice(prefix.length));
+  }) ?? null;
+}

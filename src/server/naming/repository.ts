@@ -72,6 +72,9 @@ const ENTITIES: Record<NamedEntity, EntitySql> = {
 /** The number as text with two digits at least, like `formatNameNumber`. */
 const formatSql = (number: string) => `(CASE WHEN ${number} < 10 THEN '0' || ${number} ELSE ${number}::text END)`;
 
+/** The automatic name of a label and a number, as SQL (like `autoName`). */
+export const autoNameSql = (label: string, number: string) => `(${label} || ' ' || ${formatSql(number)})`;
+
 /** Where a group's counter starts the first time (see the module comment). */
 function baselineSql(entity: NamedEntity, group: string, label: string): string {
   const { table, groupColumn, key, member } = ENTITIES[entity];
@@ -102,7 +105,7 @@ export function nameCtes(entity: NamedEntity, p: NamePlaceholders): string {
       RETURNING last_number AS name_number
     ), name_base AS (
       SELECT name_number,
-             coalesce(${custom}, ${label} || ' ' || ${formatSql("name_number")}) AS name,
+             coalesce(${custom}, ${autoNameSql(label, "name_number")}) AS name,
              CASE WHEN ${custom} IS NULL THEN 'auto' ELSE 'custom' END AS name_source,
              CASE WHEN ${custom} IS NULL THEN concat_ws('-', nullif((${p.slugBase})::text, ''), ${formatSql("name_number")})
                   ELSE (${p.slugBase})::text END AS slug_base

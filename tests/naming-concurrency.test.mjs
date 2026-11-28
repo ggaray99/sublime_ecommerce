@@ -8,6 +8,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import pg from "pg";
+import { createDesignRepository } from "../src/server/designs/repository.ts";
 import { createNamingRepository, nameCtes, nameParams } from "../src/server/naming/repository.ts";
 
 const url = process.env.CONCURRENCY_DATABASE_URL;
@@ -143,6 +144,49 @@ describe("automatic names under real concurrency (PostgreSQL)", { skip: safe ? f
     assert.equal(await lastNumber("design", id), ok.length);
     const retry = await createDesign(id, "Caballos", "Golden");
     assert.match(retry.slug, /^golden-\d+$/);
+  });
+
+  describe("through the designs repository (stage 2)", () => {
+    const admin = { authUserId: "auth-admin", email: "admin@example.com", role: "owner" };
+    let designs;
+    before(() => {
+      designs = createDesignRepository({ query: async (text, params) => (await pool.query(text, params)).rows });
+    });
+    const input = (themeId, overrides = {}) => ({
+      name: "", slug: "", description: "", categoryId: null, kinds: ["tshirt"], colors: {}, themeIds: [], nameMode: "auto", nameThemeId: themeId, ...overrides,
+    });
+    const create = async (themeId, overrides) => designs.getDesign(await designs.createDesign(admin, input(themeId, overrides)));
+
+    it("simultaneous creates in a new theme get 01…N", async () => {
+      for (let round = 0; round < ROUNDS; round++) {
+        const id = await newTheme(`Repo ${round}`);
+        const results = await Promise.all(range(0, WRITERS).map(() => create(id)));
+        assert.deepEqual(results.map((d) => d.nameNumber).sort((a, b) => a - b), range(1, WRITERS), `round ${round}`);
+        assert.equal(new Set(results.map((d) => d.slug)).size, WRITERS);
+      }
+    });
+
+    it("the same custom name at once is saved every time: the retry picks the next free slug", async () => {
+      for (let round = 0; round < ROUNDS; round++) {
+        const id = await newTheme(`Mismo ${round}`);
+        const name = `Golden ${round} retriever`;
+        const results = await Promise.all(range(0, 3).map(() => create(id, { nameMode: "custom", name })));
+        assert.deepEqual(results.map((d) => d.nameNumber).sort((a, b) => a - b), [1, 2, 3], `round ${round}`);
+        const base = `golden-${round}-retriever`;
+        assert.deepEqual(results.map((d) => d.slug).sort(), [base, `${base}-2`, `${base}-3`], `round ${round}`);
+      }
+    });
+
+    it("a failed create in a race consumes nothing", async () => {
+      for (let round = 0; round < ROUNDS; round++) {
+        const id = await newTheme(`Falla ${round}`);
+        const results = await Promise.allSettled(range(0, WRITERS).map((i) => create(id, i % 4 === 0 ? { categoryId: "no-existe" } : {})));
+        const ok = results.filter((r) => r.status === "fulfilled").map((r) => r.value.nameNumber);
+        assert.equal(results.length - ok.length, WRITERS / 4, `round ${round}`);
+        assert.deepEqual(ok.sort((a, b) => a - b), range(1, ok.length), `round ${round}`);
+        assert.equal(await lastNumber("design", id), ok.length);
+      }
+    });
   });
 
   it("the preview never changes a counter", async () => {

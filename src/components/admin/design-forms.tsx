@@ -12,6 +12,7 @@ import {
 import { MOCKUP_KIND_LABELS, MOCKUP_KINDS, type DesignStatus, type MockupKind } from "@/lib/designs/kinds";
 import type { GarmentColor } from "@/lib/designs/mockups";
 import { formatFileSize, precheckDesignFile } from "@/lib/designs/upload";
+import { automaticLabelOf, autoName, hasAlphanumeric, NAME_NEEDS_ALPHANUMERIC, NEW_GROUP_OPTION, type NameSource } from "@/lib/naming";
 import type { AdminFormState } from "@/server/admin/guard";
 import { ConfirmButton } from "./confirm-button";
 import { Checkbox, Field, Status, type Option } from "./forms";
@@ -322,6 +323,205 @@ function ThemesField({
   );
 }
 
+const NAME_REQUIRED = "Poné un nombre para el diseño.";
+const NAME_THEME_REQUIRED = "Elegí la temática que numera el diseño.";
+
+/** Labels compared the way themes are matched on save: case, accents and punctuation aside. */
+const themeKey = (label: string) =>
+  label
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+
+/** The automatic name or the reason a hand-written one is refused (same rules as the server). */
+function nameProblem(form: HTMLFormElement, creating: boolean): { field: "name" | "nameThemeId"; message: string } | null {
+  const data = new FormData(form);
+  if (creating && !String(data.get("nameTheme") ?? "")) return { field: "nameThemeId", message: NAME_THEME_REQUIRED };
+  if (data.get("nameMode") === "auto") return null;
+  const name = String(data.get("name") ?? "").trim();
+  if (!name) return { field: "name", message: NAME_REQUIRED };
+  if (!hasAlphanumeric(name)) return { field: "name", message: NAME_NEEDS_ALPHANUMERIC };
+  return null;
+}
+
+/**
+ * The design's name. Creating, the admin picks the theme that numbers the design
+ * (or types a new one) and the name shows the next automatic one ("Perros 04"),
+ * confirmed on save; typing over it makes it a custom name, which still takes the
+ * number. Editing, it shows whether the name is still the generated one and the
+ * number the design got when it was created.
+ */
+function DesignNameField({
+  state,
+  creating,
+  themes,
+  nextNames,
+  initialName,
+  initialSource,
+  generatedName,
+  loadNumber,
+  clientError,
+}: {
+  state: AdminFormState;
+  creating: boolean;
+  themes: ThemeOption[];
+  /** Creating: the next automatic name per theme id. */
+  nextNames: Record<string, string>;
+  initialName: string;
+  /** Editing: whether the saved name is the generated one. */
+  initialSource: NameSource;
+  /** Editing: the generated name of the design's number, or null without a number. */
+  generatedName: string | null;
+  /** Editing: "Perros 03", or null without a number. */
+  loadNumber: string | null;
+  clientError: { field: "name" | "nameThemeId"; message: string } | null;
+}) {
+  const id = useId();
+  const [themeChoice, setThemeChoice] = useState(state.values?.nameTheme ?? "");
+  const [newLabel, setNewLabel] = useState(state.values?.nameNewTheme ?? "");
+  const [auto, setAuto] = useState(creating ? (state.values?.nameMode ?? "auto") === "auto" : false);
+  const [typed, setTyped] = useState(state.values?.name ?? initialName);
+
+  const trimmedNew = newLabel.trim().replace(/\s+/g, " ");
+  const existingNew = trimmedNew ? themes.find((theme) => themeKey(theme.label) === themeKey(trimmedNew)) : undefined;
+  const preview =
+    themeChoice === NEW_GROUP_OPTION
+      ? existingNew
+        ? (nextNames[existingNew.id] ?? "")
+        : trimmedNew && themeKey(trimmedNew)
+          ? autoName(trimmedNew, 1)
+          : ""
+      : (nextNames[themeChoice] ?? "");
+  const value = auto ? preview : typed;
+  // Editing: an untouched name keeps its saved source (a renamed theme does not make it custom).
+  const isAuto = creating ? auto : typed === initialName ? initialSource === "auto" : generatedName !== null && typed === generatedName;
+  const looksAutomatic = !isAuto && value ? automaticLabelOf(value, [...themes.map((theme) => theme.label), ...(trimmedNew ? [trimmedNew] : [])]) : null;
+
+  const themeError = (clientError?.field === "nameThemeId" ? clientError.message : null) ?? state.fields?.nameThemeId;
+  const newError = state.fields?.nameNewTheme;
+  const nameError = (clientError?.field === "name" ? clientError.message : null) ?? state.fields?.name;
+  const hintId = `${id}-name-hint`;
+
+  return (
+    <div className="design-form__stack">
+      {creating && (
+        <div className="field">
+          <label htmlFor={`${id}-theme`}>Temática del nombre *</label>
+          <select
+            id={`${id}-theme`}
+            name="nameTheme"
+            value={themeChoice}
+            onChange={(event) => setThemeChoice(event.currentTarget.value)}
+            aria-invalid={Boolean(themeError)}
+            aria-describedby={[`${id}-theme-hint`, themeError ? `${id}-theme-error` : ""].filter(Boolean).join(" ")}
+          >
+            <option value="">Elegí una temática</option>
+            {themes.map((theme) => (
+              <option key={theme.id} value={theme.id}>
+                {theme.label}
+              </option>
+            ))}
+            <option value={NEW_GROUP_OPTION}>Nueva temática…</option>
+          </select>
+          <p className="field__hint" id={`${id}-theme-hint`}>
+            Numera el diseño («Perros 04») y queda marcada entre sus temáticas.
+          </p>
+          {themeError && (
+            <p className="field__error" id={`${id}-theme-error`}>
+              {themeError}
+            </p>
+          )}
+        </div>
+      )}
+      {creating && themeChoice === NEW_GROUP_OPTION && (
+        <div className="field">
+          <label htmlFor={`${id}-new-theme`}>Nombre de la nueva temática *</label>
+          <input
+            id={`${id}-new-theme`}
+            name="nameNewTheme"
+            type="text"
+            maxLength={60}
+            autoComplete="off"
+            value={newLabel}
+            onChange={(event) => setNewLabel(event.currentTarget.value)}
+            placeholder="Ej.: Selección Argentina"
+            aria-invalid={Boolean(newError)}
+            aria-describedby={newError ? `${id}-new-theme-error` : undefined}
+          />
+          {newError && (
+            <p className="field__error" id={`${id}-new-theme-error`}>
+              {newError}
+            </p>
+          )}
+        </div>
+      )}
+      <div className="field">
+        <label htmlFor={`${id}-name`}>
+          Nombre {creating ? "" : "* "}
+          {(creating ? Boolean(value) : true) && (
+            <span className={isAuto ? "badge badge--ok" : "badge badge--pending"}>{isAuto ? "Automático" : "Personalizado"}</span>
+          )}
+        </label>
+        {creating && <input type="hidden" name="nameMode" value={auto ? "auto" : "custom"} />}
+        <input
+          id={`${id}-name`}
+          name="name"
+          type="text"
+          maxLength={120}
+          autoComplete="off"
+          value={value}
+          onChange={(event) => {
+            setTyped(event.currentTarget.value);
+            setAuto(false);
+          }}
+          placeholder={creating ? "Elegí la temática para generar el nombre" : undefined}
+          aria-invalid={Boolean(nameError)}
+          aria-describedby={[hintId, nameError ? `${id}-name-error` : "", looksAutomatic ? `${id}-name-warning` : ""].filter(Boolean).join(" ")}
+        />
+        <p className="field__hint" id={hintId}>
+          {creating
+            ? auto
+              ? "Nombre automático: el número se confirma al guardar. Podés escribir otro; igual toma el número."
+              : "Nombre propio: el diseño igual toma el próximo número de su temática."
+            : loadNumber
+              ? `Número de carga: ${loadNumber}. Cambiar el nombre no cambia el número ni la URL.`
+              : "Sin número de carga (diseño anterior a los nombres automáticos). Cambiar el nombre no cambia la URL."}
+        </p>
+        {creating && !auto && preview && (
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => {
+              setAuto(true);
+              setTyped("");
+            }}
+          >
+            Usar el nombre automático ({preview})
+          </button>
+        )}
+        {!creating && generatedName && !isAuto && (
+          <button type="button" className="link-button" onClick={() => setTyped(generatedName)}>
+            Volver al nombre automático ({generatedName})
+          </button>
+        )}
+        {looksAutomatic && (
+          <p className="form-alert" id={`${id}-name-warning`} role="status">
+            «{value.trim()}» tiene la forma de un nombre automático de {looksAutomatic}: esa numeración puede generar el mismo nombre más
+            adelante. Podés guardarlo igual.
+          </p>
+        )}
+        {nameError && (
+          <p className="field__error" id={`${id}-name-error`}>
+            {nameError}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** Data, themes, base products and colors of a design. Creating also takes the file and an optional "publish now". */
 export function DesignForm({
   mode,
@@ -330,6 +530,10 @@ export function DesignForm({
   categories,
   themes,
   kindColors,
+  nextNames = {},
+  generatedName = null,
+  loadNumber = null,
+  nameSource = "custom",
 }: {
   mode: "create" | "edit";
   designId?: string;
@@ -337,8 +541,17 @@ export function DesignForm({
   categories: Option[];
   themes: ThemeOption[];
   kindColors: KindColorOptions;
+  /** Creating: the next automatic name per theme id (a preview; the number is taken on save). */
+  nextNames?: Record<string, string>;
+  /** Editing: the generated name of the design's number, or null without a number. */
+  generatedName?: string | null;
+  /** Editing: the theme and number the design was created with ("Perros 03"), or null. */
+  loadNumber?: string | null;
+  /** Editing: the saved name's source. */
+  nameSource?: NameSource;
 }) {
   const [state, action, pending] = useActionState(mode === "create" ? createDesignAction : updateDesignAction, {});
+  const [clientNameError, setClientNameError] = useState<ReturnType<typeof nameProblem>>(null);
   const value = (key: Exclude<keyof DesignFormValues, "kinds" | "colors" | "themeIds">) => state.values?.[key] ?? initial[key];
   const kinds = state.values ? (state.values.kinds.split(",").filter(Boolean) as MockupKind[]) : initial.kinds;
   // After a failed save, what was checked; a kind with every color unchecked stays that way.
@@ -351,17 +564,38 @@ export function DesignForm({
   const themesKey = `${themes.map((theme) => theme.id).join(",")}|${themeIds.join(",")}|${newTheme}`;
   const categoryOptions = [{ value: "", label: "Sin categoría" }, ...categories];
   return (
-    <form action={action} className="quote-form design-form" noValidate>
+    <form
+      action={action}
+      className="quote-form design-form"
+      noValidate
+      onSubmit={(event) => {
+        // The server checks the same; this keeps a bad name from even being sent.
+        const problem = nameProblem(event.currentTarget, mode === "create");
+        setClientNameError(problem);
+        if (problem) event.preventDefault();
+      }}
+    >
       <Status state={state} />
       {designId && <input type="hidden" name="designId" value={designId} />}
       <div className="design-form__grid">
-        <Field name="name" label="Nombre" state={state} defaultValue={value("name")} required />
+        <DesignNameField
+          key={`${state.values?.name ?? initial.name}|${state.values?.nameTheme ?? ""}|${state.values?.nameMode ?? ""}`}
+          state={state}
+          creating={mode === "create"}
+          themes={themes}
+          nextNames={nextNames}
+          initialName={initial.name}
+          initialSource={nameSource}
+          generatedName={generatedName}
+          loadNumber={loadNumber}
+          clientError={clientNameError}
+        />
         <Field
           name="slug"
           label="URL (slug)"
           state={state}
           defaultValue={value("slug")}
-          hint={mode === "create" ? "Vacío = se genera desde el nombre." : "Cambiarla rompe los enlaces ya compartidos."}
+          hint={mode === "create" ? "Vacío = se genera desde el nombre final." : "Cambiarla rompe los enlaces ya compartidos."}
         />
         <div className="design-form__stack">
           <Field name="categoryId" label="Categoría" state={state} defaultValue={value("categoryId")} options={categoryOptions} />

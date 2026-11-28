@@ -15,14 +15,27 @@ Proposal: Claude Doc "Nombres automáticos por categoría: auditoría y propuest
 - **S7 (D7)** "Al crear, generar el slug a partir del nombre final." "Al editar posteriormente el nombre, mantener el slug actual." "Si existe una colisión de slug durante el alta, aplicar el sufijo automático propuesto."
 - **S8 (conditions)** "No modificar Custom Lab." "No modificar la relación entre diseños, soportes y productos base." "No modificar precios, variantes, SKU, stock, carrito, checkout ni pedidos." "No renombrar registros existentes." "Mantener las categorías comerciales y las temáticas como entidades independientes." "Los nombres personalizados deben conservar su número y grupo histórico." "La concurrencia debe resolverse en PostgreSQL, nunca solamente en frontend." "Mantener el diseño moderno actual del panel."
 - **S9 (stage 1 checks)** "Ejecutar pruebas con PostgreSQL real." "Probar altas simultáneas, incluyendo el primer registro de un grupo." "Verificar que no existan números duplicados." "Verificar que los números no se reutilicen." "Ejecutar lint y build." "Solicitar una verificación independiente del código."
+- **S11 (stage 2 decisions, 2026-11-28)**
+  1. "Mantener la numeración de diseños por temática (`design_themes`), sin confundirla con las categorías comerciales."
+  2. "Mantener la posibilidad de asociar múltiples temáticas a un diseño, pero seleccionar una temática principal para generar el nombre."
+  3. "El formato automático será `Perros 01`, `Perros 02`, etc."
+  4. "Si Facu escribe un nombre propio, permitirlo. También permitir nombres propios que coincidan con un nombre que podría generar la secuencia."
+  5. "Si el nombre propio coincide con uno automático, mostrar una advertencia no bloqueante antes de guardar."
+  6. "Los nombres sin letras ni números deben rechazarse tanto en frontend como en backend, con un mensaje claro."
+  7. "Los nombres propios también consumen el siguiente número de la secuencia."
+  8. "Si hay una colisión recuperable al guardar el mismo nombre propio simultáneamente, implementar un reintento automático controlado."
+  9. "No renumerar ni modificar diseños existentes."
+  10. "No modificar Custom Lab."
+- **S12 (stage 2 scope)** "Implementar únicamente el flujo de creación y edición de diseños en `/admin/disenos`." "Incorporar la selección de temática para el nombre." "Mostrar una vista previa del nombre generado." "Permitir editar el nombre manualmente." "Mantener la asociación con múltiples temáticas." "Generar el slug a partir del nombre final al crear." "Si el nombre se edita posteriormente, conservar el slug existente." "Manejar colisiones de slug con el sufijo previsto en la etapa 1." "Mantener el grupo y número históricos aunque se cambie posteriormente el nombre o las temáticas." Restrictions: "No modificar productos: eso corresponde a la etapa 3." "No modificar carrito, checkout, pedidos, precios, variantes, SKU, stock ni soportes." "No desplegar ni ejecutar migraciones en staging o producción." "Mantener el diseño actual del panel administrativo."
+- **S13 (stage 2 checks)** Tests for: "Primera carga de una temática." "Numeración con diseños existentes." "Diseño archivado incluido en la secuencia." "Nombre automático." "Nombre propio." "Nombre propio coincidente con uno automático." "Nombre vacío o sin caracteres alfanuméricos." "Cambio posterior de nombre." "Cambio posterior de temática." "Colisión de slug." "Dos altas simultáneas." "Fallo de alta sin consumir un número." Plus "Ejecutar suite completa, lint y build contra una base local migrada." and "Realizar una revisión independiente de los cambios." "Detenerse al finalizar esta etapa y esperar revisión antes de avanzar a la etapa 3."
 - **S10 (process)** "commits separados y revisables, respetando el orden de las cuatro etapas de la propuesta." "No avances automáticamente de una etapa a la siguiente sin presentar sus resultados y permitir la revisión." "Todavía no desplegar en producción."
 
 ## Tasks
 
 | ID | Specs | Stage | Route | Status | Commit |
 |---|---|---|---|---|---|
-| T1 | S1, S2, S3, S4, S7, S8, S9 | 1. Migration + numbering service | inline (no writer reason); independent verifier (risk items 1, 4) | done, waiting for review | see Log L3 (commit below) |
-| T2 | S1, S4, S7, S8 | 2. Designs (validation, repository, action, form) | — | waiting for review of T1 | — |
+| T1 | S1, S2, S3, S4, S7, S8, S9 | 1. Migration + numbering service | inline (no writer reason); independent verifier (risk items 1, 4) | done, reviewed by owner | `e8dce05` |
+| T2 | S1, S4, S7, S8, S11, S12, S13 | 2. Designs (validation, repository, action, form) | inline (no writer reason); independent verifier (risk item 4) | in review | see Log L8 |
 | T3 | S2, S4, S5, S6, S7, S8 | 3. Products (+ "Nueva categoría…") | — | waiting | — |
 | T4 | S10 | 4. QA on staging (when told) | — | waiting | — |
 
@@ -51,3 +64,27 @@ Proposal: Claude Doc "Nombres automáticos por categoría: auditoría y propuest
 - **L6 (incident, 2026-11-28):**
   - `git worktree remove --force` on a temporary worktree emptied `node_modules`, because it followed the junction I had created to it.
   - Restored with `npm ci` from `package-lock.json`. The lockfile is unchanged; tests, lint and build pass again.
+- **L7 (2026-11-28, user request, verbatim excerpt):** "La etapa 1 está terminada en el commit `e8dce05`, rama `feat/auto-naming`. No desplegar ni avanzar a la etapa 3." Decisions and scope quoted in S11–S13.
+- **L8 (T2 implementation and evidence):**
+  - Create: the form sends `nameTheme` (a theme id or "nueva" plus `nameNewTheme`), `nameMode` (auto or custom) and `name`. `createDesign` with `nameMode` runs `createNumbered`, one statement. That statement:
+    - takes the number with `nameCtes`;
+    - writes the design with `name_theme_id`, `name_number` and `name_source`;
+    - links the name theme together with the checked themes;
+    - logs the final name and number.
+  - Slugs: a blank slug comes from the final name. A slug conflict (23505) on a derived slug is retried, up to 3 attempts. A slug typed by hand is used as is and refused if taken, as before. The file flow stores the files under the final slug.
+  - Edit: `updateDesign` never touches the number or its theme. `name_source` becomes `auto` again only when the name equals the generated one, and an unchanged name keeps its source. The edit form shows the badge and "Número de carga".
+  - Names: a name without letters or numbers is refused by the form (submit blocked) and by `parseDesignInput`, also when editing. A custom name shaped like "<theme> NN" shows a non-blocking `form-alert` warning.
+  - Evidence:
+    - `tests/design-naming.test.mjs`: 20/20.
+    - `npm run test:concurrency`: 16/16 at 25 and 60 rounds. It now includes repository creates: simultaneous creates, identical custom names at once (all saved, slugs `x`, `x-2`, `x-3`), and failed creates consuming nothing.
+    - Mutation: with the retry disabled, the identical-names test fails.
+    - `npm test`: 861/861. `tsc`, lint and build (against the local migrated DB) are OK.
+    - Not checked in a browser: the stage is not deployed, by instruction.
+- **L9 (T2 independent verification):**
+  - PASS on S1, S4, S7, S8, S11.1–S11.10, S12 and S13. It included a differential against `e8dce05` (legacy create and update unchanged).
+  - One blocker: the after-create message had been reworded. Fixed by keeping the original sentences and appending " Nombre: «X»." (proposal section 5, step 6). Recheck: tsc, lint, `npm test` 861/861 and build are OK.
+  - Advisory applied: on edit, an untouched name keeps its saved source in the badge.
+- **L10 (open points for the owner, not changed):**
+  - On edit the admin can untick the name theme. Its link drops, but the number and its theme are kept. S1 ("debe quedar asociada") and S12 ("aunque se cambie ... las temáticas") need a decision.
+  - The preview for a new theme assumes 01. Existing "<label> NN" names can start it higher; the saved name is always the real one.
+  - If storing the file fails after the insert, the draft is deleted and its number stays consumed. This leaves a gap, which the rules allow.

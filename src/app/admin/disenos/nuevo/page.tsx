@@ -6,7 +6,7 @@ import { Suspense } from "react";
 import { DesignForm } from "@/components/admin/design-forms";
 import { AdminUnavailable, loadCategoryOptions } from "@/components/admin/shared";
 import { PageIntro } from "@/components/page-intro";
-import { adminAvailable, getCurrentAdmin, getDesignRepository } from "@/server/admin/session";
+import { adminAvailable, getCurrentAdmin, getDesignRepository, getNamingRepository } from "@/server/admin/session";
 import { hasPrivateStorage } from "@/server/media/private-files";
 import { hasMediaStorage } from "@/server/media/public-files";
 
@@ -20,7 +20,14 @@ async function NewDesign() {
   if (!adminAvailable()) return <AdminUnavailable />;
   if (!(await getCurrentAdmin())) notFound();
   const repo = getDesignRepository();
-  const [categories, themes, kindColors] = await Promise.all([loadCategoryOptions(), repo.listThemes(), repo.listKindColors()]);
+  const [categories, themes, kindColors, next] = await Promise.all([
+    loadCategoryOptions(),
+    repo.listThemes(),
+    repo.listKindColors(),
+    getNamingRepository().nextNumbers("design"),
+  ]);
+  // The preview of the next automatic name per theme; the number is taken on save.
+  const nextNames = Object.fromEntries(Object.entries(next).map(([themeId, group]) => [themeId, group.name]));
 
   return (
     <div className="account">
@@ -42,6 +49,7 @@ async function NewDesign() {
               categories={categories}
               themes={themes}
               kindColors={kindColors}
+              nextNames={nextNames}
             />
           </>
         ) : (

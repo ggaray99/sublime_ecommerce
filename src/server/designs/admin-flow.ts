@@ -44,7 +44,9 @@ export async function createDesignWithFile(
   const id = await deps.repo.createDesign(actor, input);
   let files: StoredFiles | null = null;
   try {
-    files = await deps.store(input.slug, prepared);
+    // A numbered design may get its slug from the database (blank in the input).
+    const slug = input.slug || (await deps.repo.getDesign(id)).slug;
+    files = await deps.store(slug, prepared);
     await deps.repo.setDesignImage(actor, id, imageOf(prepared, files));
   } catch (error) {
     if (files) await deps.remove(files).catch(() => {});

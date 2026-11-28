@@ -1,7 +1,9 @@
 import { MOCKUP_KINDS, type DesignStatus, type MockupKind } from "../../lib/designs/kinds.ts";
 import { colorKey, garmentColors, variantColor, type GarmentColor } from "../../lib/designs/mockups.ts";
+import type { NameSource } from "../../lib/naming.ts";
 import { AdminDataError, type Admin } from "../admin/repository.ts";
 import type { QueryFn } from "../customers/repository.ts";
+import { autoNameSql, createNamingRepository, nameCtes, nameParams } from "../naming/repository.ts";
 import { parseThemeLabel, type DesignTheme } from "./themes.ts";
 import type { DesignInput } from "./validation.ts";
 
@@ -20,6 +22,12 @@ export type AdminDesign = DesignInput & {
   opaque: boolean;
   orderCount: number;
   updatedAt: Date;
+  /** The theme and number the design got when it was created; null for designs from before automatic names. */
+  nameThemeId: string | null;
+  /** That theme's current label. */
+  nameThemeLabel: string | null;
+  nameNumber: number | null;
+  nameSource: NameSource;
 };
 
 export type MockupBase = { kind: MockupKind; productId: string; legacyId: string; name: string; status: string };
@@ -71,6 +79,10 @@ type DesignRow = {
   themes: DesignTheme[] | null;
   order_count: number;
   updated_at: Date;
+  name_theme_id: string | null;
+  name_theme_label: string | null;
+  name_number: number | null;
+  name_source: NameSource;
 };
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -92,7 +104,9 @@ const SELECT_DESIGNS = `
             SELECT dc.kind, array_agg(dc.color ORDER BY dc.color) AS colors FROM design_colors dc WHERE dc.design_id = d.id GROUP BY dc.kind
           ) per_kind) AS colors,
          ${themesJson("'id', t.id, 'slug', t.slug, 'label', t.label")} AS themes,
-         (SELECT count(*) FROM order_items oi WHERE oi.design_id = d.id)::int AS order_count
+         (SELECT count(*) FROM order_items oi WHERE oi.design_id = d.id)::int AS order_count,
+         d.name_theme_id, (SELECT nt.label FROM design_themes nt WHERE nt.id = d.name_theme_id) AS name_theme_label,
+         d.name_number, d.name_source
   FROM designs d
   LEFT JOIN categories c ON c.id = d.category_id`;
 
@@ -115,6 +129,10 @@ const toDesign = (row: DesignRow): AdminDesign => ({
   opaque: row.opaque,
   orderCount: Number(row.order_count),
   updatedAt: row.updated_at,
+  nameThemeId: row.name_theme_id,
+  nameThemeLabel: row.name_theme_label,
+  nameNumber: row.name_number === null ? null : Number(row.name_number),
+  nameSource: row.name_source,
 });
 
 const code = (error: unknown) => (error as { code?: string }).code;
@@ -169,6 +187,54 @@ export function createDesignRepository(sql: QueryFn) {
     return toDesign(row);
   }
 
+  /**
+   * A design numbered in its name theme: one statement takes the number (see
+   * src/server/naming), writes the design with its generated or hand-written name,
+   * links the name theme with the other themes and logs it. A blank slug comes from
+   * the final name; if another create takes that slug at the same moment the
+   * statement is refused without consuming the number, and it is retried (twice at
+   * most) so that it sees the taken slug and picks the next suffix.
+   */
+  async function createNumbered(actor: Admin, input: DesignInput): Promise<string> {
+    const nameThemeId = input.nameThemeId ?? "";
+    if (!ID.test(nameThemeId)) throw new AdminDataError("not_found", THEME_NOT_FOUND);
+    const themeIds = [...new Set([...themeIdsOf(input), nameThemeId])];
+    const label = await createNamingRepository(sql).groupLabel("design", nameThemeId);
+    if (label === null) throw new AdminDataError("not_found", THEME_NOT_FOUND);
+    const name = nameParams(label, input.nameMode === "custom" ? input.name : null);
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const [row] = (await sql.query(
+          `WITH ${nameCtes("design", { group: "$11", label: "$12", custom: "$13", slugBase: "$14" })},
+           created AS (
+             INSERT INTO designs (slug, name, description, category_id, name_theme_id, name_number, name_source)
+             SELECT coalesce($1::text, slug), name, $2, $3, $11::text::uuid, name_number, name_source FROM named
+             RETURNING id, slug, name, name_number
+           ), bases AS (
+             INSERT INTO design_bases (design_id, kind) SELECT id, kind FROM created, unnest($4::text[]) AS kind
+           ), colors AS (
+             INSERT INTO design_colors (design_id, kind, color)
+             SELECT id, pair.kind, pair.color FROM created, unnest($5::text[], $6::text[]) AS pair (kind, color)
+           ), themes AS (
+             INSERT INTO design_theme_links (design_id, theme_id) SELECT id, theme FROM created, unnest($10::uuid[]) AS theme
+           ), logged AS (
+             INSERT INTO audit_logs (actor_auth_user_id, actor_email, action, entity, entity_id, changes)
+             SELECT $7, $8, 'design.create', 'design', id::text,
+                    $9::jsonb || jsonb_build_object('name', name, 'slug', slug, 'nameNumber', name_number) FROM created
+           )
+           SELECT id FROM created`,
+          [input.slug || null, input.description, input.categoryId, input.kinds, ...colorPairs(input), actor.authUserId, actor.email,
+            JSON.stringify({ ...input, themeIds }), themeIds, nameThemeId, name.label, name.custom, name.slugBase],
+        )) as { id: string }[];
+        return row.id;
+      } catch (error) {
+        const slugTaken = code(error) === "23505" && constraint(error).includes("slug");
+        if (slugTaken && !input.slug && attempt < 3) continue;
+        asAdminError(error);
+      }
+    }
+  }
+
   return {
     getDesign,
 
@@ -180,8 +246,12 @@ export function createDesignRepository(sql: QueryFn) {
       return rows.map(toDesign);
     },
 
-    /** Creates a draft and returns its id. */
+    /**
+     * Creates a draft and returns its id. With `nameMode` (the admin form) the
+     * design also takes the next number of its name theme, in the same statement.
+     */
     async createDesign(actor: Admin, input: DesignInput): Promise<string> {
+      if (input.nameMode) return createNumbered(actor, input);
       const themeIds = themeIdsOf(input);
       try {
         const [row] = (await sql.query(
@@ -216,7 +286,14 @@ export function createDesignRepository(sql: QueryFn) {
       try {
         await sql.query(
           `WITH updated AS (
-             UPDATE designs SET slug = $2, name = $3, description = $4, category_id = $5, updated_at = now() WHERE id = $1 RETURNING id
+             UPDATE designs SET slug = $2, name = $3, description = $4, category_id = $5, updated_at = now(),
+               -- The number and its theme never change; the name is "auto" again only when it is the generated one.
+               name_source = CASE
+                 WHEN name_number IS NULL THEN name_source
+                 WHEN $3 = (SELECT ${autoNameSql("nt.label", "name_number")} FROM design_themes nt WHERE nt.id = name_theme_id) THEN 'auto'
+                 WHEN $3 = name THEN name_source
+                 ELSE 'custom' END
+             WHERE id = $1 RETURNING id
            ), cleared AS (
              DELETE FROM design_bases WHERE design_id IN (SELECT id FROM updated) AND NOT (kind = ANY ($6::text[]))
            ), added AS (

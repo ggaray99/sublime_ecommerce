@@ -8,6 +8,7 @@ import { DeleteDesignForm, DesignFileUpload, DesignForm, DesignStatusForm } from
 import { AdminUnavailable, AuditList, loadCategoryOptions } from "@/components/admin/shared";
 import { PageIntro } from "@/components/page-intro";
 import { DESIGN_STATUS_LABELS, MOCKUP_KIND_LABELS } from "@/lib/designs/kinds";
+import { autoName } from "@/lib/naming";
 import { AdminDataError } from "@/server/admin/repository";
 import { adminAvailable, getAdminRepository, getCurrentAdmin, getDesignRepository } from "@/server/admin/session";
 import { hasPrivateStorage } from "@/server/media/private-files";
@@ -40,6 +41,8 @@ async function DesignAdmin({ params, searchParams }: Pick<Props, "params" | "sea
     searchParams,
   ]);
   const unlinked = design.kinds.filter((kind) => !bases[kind]);
+  // The theme and number the design was created with, under the theme's current name.
+  const generatedName = design.nameNumber !== null && design.nameThemeLabel !== null ? autoName(design.nameThemeLabel, design.nameNumber) : null;
 
   return (
     <div className="account">
@@ -64,6 +67,8 @@ async function DesignAdmin({ params, searchParams }: Pick<Props, "params" | "sea
               : design.status === "published"
                 ? "Diseño creado y publicado."
                 : "Diseño creado en borrador. Publicalo desde Estado cuando esté listo."}
+            {/* The final name, which the database confirmed on save (odd/tasks/auto-naming.md). */}
+            {` Nombre: «${design.name}».`}
           </p>
         )}
         {unlinked.length > 0 && (
@@ -88,6 +93,9 @@ async function DesignAdmin({ params, searchParams }: Pick<Props, "params" | "sea
           categories={categories}
           themes={themes}
           kindColors={kindColors}
+          generatedName={generatedName}
+          loadNumber={generatedName}
+          nameSource={design.nameSource}
         />
       </section>
 
