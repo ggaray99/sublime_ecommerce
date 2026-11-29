@@ -50,7 +50,7 @@ Proposal: Claude Doc "Nombres automáticos por categoría: auditoría y propuest
 | T1 | S1, S2, S3, S4, S7, S8, S9 | 1. Migration + numbering service | inline (no writer reason); independent verifier (risk items 1, 4) | done, reviewed by owner | `e8dce05` |
 | T2 | S1, S4, S7, S8, S11, S12, S13, S14 | 2. Designs (validation, repository, action, form) | inline (no writer reason); independent verifier (risk item 4) | done, approved by owner | `d90e0ee` + follow-up (L12) |
 | T3 | S2, S4, S5, S6, S7, S8, S15–S19 | 3. Products (+ "Nueva categoría…") | inline (no writer reason); independent verifier (risk items 1, 4) | done, waiting for owner review | `fe36a7c` |
-| T4 | S10 | 4. QA on staging (when told) | — | waiting | — |
+| T4 | S10 | 4. QA on staging | inline; independent final review of the fixes | done, waiting for owner review | fixes `51f8336`, `b5e5784`, `df3038b`, `7dab650`; record `7c33b40` (L16–L17) |
 
 ## Log
 
