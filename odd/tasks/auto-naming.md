@@ -204,3 +204,12 @@ Proposal: Claude Doc "Nombres automáticos por categoría: auditoría y propuest
     - each file runs in its own transaction with its `schema_migrations` row;
     - the code before the release ignores the new columns.
   - Environment: no new variables (`.env.example` unchanged since `main`). Designs need `MEDIA_ROOT`, which `setup-production.sh` already sets.
+- **L21 (2026-11-29, user request, verbatim):** "dale, aplicá la limpieza como la propusiste"
+- **L22 (QA data cleanup on staging, applied through the admin):**
+  - Deleted: designs `1d7811ea…` "QA Perro feliz" and `2790fd23…` "QA Perros 09". Each showed "Diseño eliminado."; the audit log keeps `design.delete`.
+  - Stock: `x3c20omlq` Talle S counted to 0. The movement reads "Ajuste −3 · Limpieza QA".
+  - Archived (bulk action): `x3c20omlq`, `xfinf7ce0`, `xrr1mq7b5`. They are not shown in the store (their slugs get the not-found page).
+  - Hidden: category `qa-tazas`. The admin shows "QA Tazas · Oculta · 0 publicados de 0"; it no longer appears in `/tienda`.
+  - Cart emptied in the user's browser.
+  - Remain (documented): the theme "QA Perros" (no admin delete; it does not appear in the store); the 3 archived products; the hidden category `qa-tazas` (protected by numbering history); counters `design/QA Perros = 2` and `product/qa-tazas = 2`, so the numbers are never reused.
+  - No real data touched; no SQL; production untouched.
