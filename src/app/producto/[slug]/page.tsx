@@ -16,8 +16,8 @@ import { getCommercialInfo } from "@/server/commercial";
 import { getStorefrontProduct, getStorefrontProducts } from "@/server/storefront";
 
 /**
- * The page awaits `params` outside <Suspense> on purpose: unknown slugs block and
- * answer a real 404. With partialPrefetching, Next.js also validates a static App
+ * The page awaits `params` outside <Suspense> on purpose: unknown slugs block and get
+ * the not-found page (noindex; 404 from the second visit on). With partialPrefetching, Next.js also validates a static App
  * Shell for this route; it cannot build one here, and since the shell is rebuilt
  * after every catalog change (updateTag) that validation made every page of the
  * route answer 500 until the next deploy. Opting out keeps the prerendered pages
