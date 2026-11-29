@@ -177,3 +177,30 @@ Proposal: Claude Doc "Nombres automáticos por categoría: auditoría y propuest
     - products `x3c20omlq` "QA Tazas 01" (Packs, variants S/M, stock S=3), `xfinf7ce0` "QA Tazas 02" (Packs), `xrr1mq7b5` "QA Tazas 01 (copia)";
     - counters: design/QA Perros = 2, product/qa-tazas = 2;
     - one cart line in the user's browser (localStorage).
+- **L18 (2026-11-29, user request, verbatim excerpt):** "La etapa 4 queda aprobada. La funcionalidad de nombres automáticos está validada en staging." "No desplegar en producción todavía." Cleanup: "Antes de eliminar o modificar cualquier registro: 1. Revisar sus referencias y dependencias. 2. Confirmar que no se afecta el historial de numeración. 3. No reutilizar números consumidos. 4. No forzar el borrado de categorías protegidas. 5. Informar qué registros se pueden limpiar y cuáles deben permanecer." Production: "No ejecutar migraciones en producción. No desplegar. No modificar la configuración productiva." "Detenerse y esperar autorización explícita."
+- **L19 (T4 closed; QA data cleanup plan, not executed):**
+  - Designs `1d7811ea…` and `2790fd23…`: no orders. They can be deleted from the admin ("Eliminar diseño" also deletes their files and cascades bases, colors and theme links; the audit log keeps `design.delete`). The QA Perros counter stays at 2, so the numbers are never reused. Archiving is the reversible alternative.
+  - Theme "QA Perros": the admin cannot delete themes, so it stays (documented).
+  - Products `x3c20omlq`, `xfinf7ce0`, `xrr1mq7b5`: the admin cannot delete products. They can be archived (reversible). `x3c20omlq` has stock 3 on Talle S; the plan is to count it back to 0 (adjustment "Limpieza QA") before archiving, so it does not add to inventory totals.
+  - Category `qa-tazas`: protected by numbering history (the delete guard refuses it), so it stays. It can be hidden (`active` off, reversible) so it does not show in the store.
+  - Counters `design/QA Perros = 2`, `product/qa-tazas = 2`: they stay. Deleting them would allow reusing numbers.
+  - Cart: one line in the user's browser (localStorage); "Vaciar carrito" clears it.
+- **L20 (release preparation, nothing executed):**
+  - Final commits:
+    - stage 1 `e8dce05`;
+    - stage 2 `d90e0ee` + `a186d7f`;
+    - stage 3 `fe36a7c` + `09f787f`;
+    - stage 4: fixes `51f8336`, `b5e5784`, `df3038b`, `7dab650`, and docs `7c33b40`, `f97836d` and the commit recording L18–L20.
+    - Staging runs `7c33b40`; the later commits are documentation only.
+    - `feat/auto-naming` is not on origin (only the QA branch is).
+  - Production deploys `main` with `deploy/deploy-production.sh` (manual, as `deploy`):
+    - migrations with `--target=production`, then the image, then the container;
+    - `main` = `9b1d754` (2026-11-10), an ancestor of the QA branch (fast-forward possible);
+    - the QA branch is 101 commits ahead. The release therefore carries everything validated on staging since then (designs and Custom Lab catalog, admin redesign, inventory stabilization, orders and cart fixes, naming), not only automatic names.
+  - Pending migrations by repository diff: `0020_designs` … `0028_name_sequences` (9 files). Production's applied list must be read first (read-only `schema_migrations` on `sublime_prod`).
+  - `0028` impact:
+    - additive: a new table, three columns on designs and on products (`name_source` default `'custom'`), checks and partial unique indexes;
+    - no existing row changes;
+    - each file runs in its own transaction with its `schema_migrations` row;
+    - the code before the release ignores the new columns.
+  - Environment: no new variables (`.env.example` unchanged since `main`). Designs need `MEDIA_ROOT`, which `setup-production.sh` already sets.
