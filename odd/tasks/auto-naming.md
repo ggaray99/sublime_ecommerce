@@ -230,3 +230,29 @@ Proposal: Claude Doc "Nombres automáticos por categoría: auditoría y propuest
     - `/` and `/tienda` 200 (maintenance page, noindex), `/admin` 307 → login, `robots.txt` 200.
   - Not done (out of request): opening the store (maintenance stays on); SEO launch (`SITE_INDEXABLE`, deploy/README.md); QA data is not copied (production keeps its own data).
   - Recovery if needed: restore `sublime_prod.dump` from `20261129-2207` and redeploy `9b1d754` (`src-production.previous` holds the previous code).
+- **L25 (2026-11-29, user request, verbatim excerpt):** "Antes de cerrar la operación, completar estas verificaciones" (backup upload and integrity, backup locations and restore procedure, the pending documentation commits, a docs-only proposal for `main`, maintenance and `SITE_INDEXABLE`, no pending migrations or errors). "No modificar código productivo, datos, configuración de mantenimiento ni indexación. No desplegar nada."
+- **L26 (post-release verification, 22:16–22:23 UTC, read-only):**
+  - Backup `20261129-2207`:
+    - local copy complete (`/srv/sublime/backups/20261129-2207`, 200,779,343 bytes: `globals.sql`, `sublime_prod.dump`, `sublime_staging.dump`, `media.tgz`);
+    - Drive copy `gcrypt:20261129-2207` (Drive folder `sublime-backups`, encrypted) has the 3 database files, and `rclone cryptcheck` reports "3 matching files";
+    - `media.tgz` was still uploading at 22:22 UTC. rclone had read about 1 GB for a 200 MB file and barely moved in 20 s, so it looks like it is retrying. It was not interrupted. The Drive quota is fine (4.99 TiB free), and earlier backups uploaded `media.tgz` normally.
+  - Backup `20261129-2046` (before the staging and production deploys; production data unchanged until 22:07): Drive copy verified complete, `rclone cryptcheck` "4 matching files, 0 differences". This is the verified off-site copy of the pre-release state. Its `sublime_prod.dump` has the same size as the 22:07 one; the bytes differ (pg_dump metadata), so they are not claimed identical.
+  - Production:
+    - `.production-sha` = `7c33b40`;
+    - `SUBLIME_MAINTENANCE=1`; `SITE_INDEXABLE` absent (off); the page has `robots` "noindex, nofollow"; `robots.txt` "Disallow: /";
+    - migrations 28 files / 28 applied (none pending);
+    - container started 22:13:31 UTC, 0 restarts, 0 errors in its log.
+  - Restore procedure (not executed):
+    1. Pick the copy: local `/srv/sublime/backups/<stamp>/`, or from Drive `rclone --config /srv/sublime/rclone.conf copy gcrypt:<stamp> /srv/sublime/restore-<stamp>`. The decryption keys are in `backup-crypt-password.txt` and `backup-crypt-salt.txt`, root only.
+    2. Rehearse first: `sudo bash /srv/sublime/src/deploy/restore-test.sh` loads the latest dumps into a throwaway database and compares counts.
+    3. Production rollback, only with explicit approval:
+       - stop the store (`docker compose -f /srv/sublime/compose.yaml stop production`);
+       - `pg_restore --clean --if-exists --no-owner -d sublime_prod` from `sublime_prod.dump`;
+       - set `main` back to `9b1d754`;
+       - run `deploy-production.sh`. The previous code is also kept in `src-production.previous`.
+  - Documentation commits pending: four, not five. `f97836d`, `5993a83`, `a2944b8` and `26cf6e7` (plus this note) touch only `odd/tasks/auto-naming.md`. `7c33b40` is already on `main` and on the QA branch.
+  - Proposal for documentation only, not executed:
+    - fast-forward `main` to the last docs commit. Production deploys only by hand and staging watches `feat/vps-self-hosting`, so nothing deploys;
+    - the QA branch catches up by fast-forward with the next code change, in a single staging deploy;
+    - push `feat/auto-naming` to origin as a backup of the feature branch.
+    - Production would then run `7c33b40` while `main` is ahead by documentation only. `deploy-production.sh` is not needed for it.
