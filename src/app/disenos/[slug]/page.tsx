@@ -10,6 +10,16 @@ import { getCommercialInfo } from "@/server/commercial";
 import { getMockupTemplateOverrides, getSizeGuides, getStorefrontDesign, getStorefrontDesigns, getStorefrontProducts } from "@/server/storefront";
 import { designOffer } from "../offer";
 
+/**
+ * The page awaits `params` outside <Suspense> on purpose: unknown slugs block and
+ * answer a real 404. With partialPrefetching, Next.js also validates a static App
+ * Shell for this route; it cannot build one here, and since the shell is rebuilt
+ * after every catalog change (updateTag) that validation made every page of the
+ * route answer 500 until the next deploy. Opting out keeps the prerendered pages
+ * and the 404s as they are (node_modules/next/dist/docs: route-segment-config/instant).
+ */
+export const instant = false;
+
 export async function generateStaticParams() {
   const slugs = (await getStorefrontDesigns()).map((design) => ({ slug: design.slug }));
   // Cache Components needs at least one entry. Without published designs this
