@@ -162,6 +162,7 @@ export function NewProductNameFields({
             <Button
               variant="tertiary"
               size="sm"
+              className={styles.nameAction}
               onClick={() => {
                 setAuto(true);
                 setTyped("");
@@ -228,7 +229,7 @@ export function ProductNameEditField({
       />
       {naming && !isAuto && (
         <div>
-          <Button variant="tertiary" size="sm" onClick={() => setTyped(naming.generatedName)}>
+          <Button variant="tertiary" size="sm" className={styles.nameAction} onClick={() => setTyped(naming.generatedName)}>
             Volver al nombre automático ({naming.generatedName})
           </Button>
         </div>
