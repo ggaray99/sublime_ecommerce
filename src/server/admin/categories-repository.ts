@@ -47,6 +47,17 @@ const FIELDS = ["label", "tagline", "description", "sortOrder", "active"] as con
  * Category administration. Categories are referenced by products, so they are
  * hidden (active = false) rather than deleted; only empty ones can be deleted.
  */
+/**
+ * The order a new category gets: the one after the last. /admin/categorias offers it
+ * as the default and the product form uses it for "Nueva categoría…".
+ */
+export const nextCategoryOrder = (categories: readonly { sortOrder: number }[]) =>
+  categories.reduce((max, category) => Math.max(max, category.sortOrder), -1) + 1;
+
+/** Why a category that numbered product names cannot be deleted. */
+export const numberingInUse = (count: number, label: string) =>
+  `${count === 1 ? "1 producto se numeró" : `${count} productos se numeraron`} con esta categoría (nombres «${label} NN») y la conservan como historial de su nombre, aunque ya estén en otra categoría: no se puede eliminar. Podés ocultarla.`;
+
 export function createCategoryRepository(sql: QueryFn) {
   async function getCategory(id: string): Promise<AdminCategory> {
     assertCategoryId(id);
@@ -121,20 +132,28 @@ export function createCategoryRepository(sql: QueryFn) {
       if (designs) {
         throw new AdminDataError("conflict", `Tiene ${designs} diseños: ocultala o mové los diseños antes de eliminarla.`);
       }
+      // Products numbered in this category keep it as the history of their name, even after moving to another one.
+      const [{ numbered }] = (await sql.query(`SELECT count(*)::int AS numbered FROM products WHERE name_category_id = $1`, [id])) as { numbered: number }[];
+      if (numbered) throw new AdminDataError("conflict", numberingInUse(numbered, current.label));
+      let removed: unknown[];
       try {
-        await sql.query(
+        removed = (await sql.query(
           `WITH removed AS (
-             DELETE FROM categories WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM products WHERE category_id = $1) RETURNING id
+             DELETE FROM categories WHERE id = $1
+               AND NOT EXISTS (SELECT 1 FROM products WHERE category_id = $1 OR name_category_id = $1) RETURNING id
            )
            INSERT INTO audit_logs (actor_auth_user_id, actor_email, action, entity, entity_id, changes)
-           SELECT $2, $3, 'category.delete', 'category', id, $4::jsonb FROM removed`,
+           SELECT $2, $3, 'category.delete', 'category', id, $4::jsonb FROM removed
+           RETURNING entity_id`,
           [id, actor.authUserId, actor.email, JSON.stringify({ label: current.label })],
-        );
+        )) as unknown[];
       } catch (error) {
         // A product or design was assigned between the check and the delete.
         if ((error as { code?: string }).code === "23503") throw new AdminDataError("conflict", "La categoría tiene productos o diseños.");
         throw error;
       }
+      // A product committed between the checks and the delete: nothing was deleted, so never report success.
+      if (!removed.length) throw new AdminDataError("conflict", "La categoría tiene productos o diseños.");
       return current.imageUrl;
     },
   };

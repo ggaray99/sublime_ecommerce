@@ -398,3 +398,27 @@
   background: var(--sa-color-critical-bg);
   color: var(--sa-color-critical-text);
 }
+
+/* Automatic names (odd/tasks/auto-naming.md): the name field's warning and its link-like actions. */
+.page .nameWarning {
+  margin: 0;
+  padding: var(--sa-space-2) var(--sa-space-3);
+  border: var(--sa-border-width) solid var(--sa-color-warning-border);
+  border-radius: var(--sa-radius-md);
+  background: var(--sa-color-warning-bg);
+  color: var(--sa-color-warning-text);
+  font-size: var(--sa-font-size-sm);
+  line-height: var(--sa-line-height-sm);
+}
+
+.nameField {
+  display: grid;
+  gap: var(--sa-space-2);
+}
+
+.nameLabel {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sa-space-2);
+}

@@ -9,6 +9,7 @@ import { AdminUnavailable } from "@/components/admin/shared";
 import { PageIntro } from "@/components/page-intro";
 import { FALLBACK_CATEGORY_IMAGE } from "@/server/catalog/postgres-storefront";
 import { hasMediaStorage } from "@/server/media/public-files";
+import { nextCategoryOrder } from "@/server/admin/categories-repository";
 import { adminAvailable, getCategoryRepository, getCurrentAdmin } from "@/server/admin/session";
 
 export const metadata: Metadata = {
@@ -21,7 +22,7 @@ async function Categories({ searchParams }: { searchParams: PageProps<"/admin/ca
   if (!adminAvailable()) return <AdminUnavailable />;
   if (!(await getCurrentAdmin())) notFound();
   const [categories, query] = await Promise.all([getCategoryRepository().listCategories(), searchParams]);
-  const nextOrder = categories.reduce((max, category) => Math.max(max, category.sortOrder), -1) + 1;
+  const nextOrder = nextCategoryOrder(categories);
 
   return (
     <div className="account">

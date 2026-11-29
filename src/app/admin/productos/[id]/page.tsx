@@ -19,6 +19,7 @@ import { toArgentinaInput } from "@/server/admin/product-extras";
 import { AdminDataError } from "@/server/admin/repository";
 import { adminAvailable, getAdminRepository, getCurrentAdmin, getImageRepository, getProductExtrasRepository, getVariantRepository } from "@/server/admin/session";
 import { optionsLabel } from "@/server/admin/variants";
+import { autoName } from "@/lib/naming";
 import { getSql } from "@/server/db/client";
 import { listInventoryMovements } from "@/server/inventory/movements";
 import { hasMediaStorage } from "@/server/media/public-files";
@@ -68,7 +69,10 @@ async function ProductAdmin({ params, searchParams }: Pick<Props, "params" | "se
   if (query.creado) {
     notices.push({
       tone: "success",
-      message: `Producto creado.${product.status === "draft" ? " Está en borrador: publicalo cuando esté completo." : ""}`,
+      // A numbered product also shows its final name, which the database confirmed on save.
+      message: `Producto creado.${product.status === "draft" ? " Está en borrador: publicalo cuando esté completo." : ""}${
+        product.nameNumber !== null ? ` Nombre: «${product.name}».` : ""
+      }`,
     });
   }
   if (query.copia) {
@@ -83,6 +87,14 @@ async function ProductAdmin({ params, searchParams }: Pick<Props, "params" | "se
       message: "El producto se creó, pero no pudimos guardar la foto. Probá subirla de nuevo en la sección Imágenes.",
     });
   }
+
+  // The category and number the product was created with, under the category's current name.
+  const loadNumber = product.nameNumber !== null && product.nameCategoryLabel !== null ? autoName(product.nameCategoryLabel, product.nameNumber) : null;
+  const naming =
+    loadNumber !== null
+      ? { source: product.nameSource, generatedName: loadNumber, loadNumber, categoryLabel: product.nameCategoryLabel ?? "" }
+      : null;
+  const categoryLabels = categoryOptions.map((option) => option.label.replace(/ \(oculta\)$/, ""));
 
   const badge = STATUS_BADGE[product.status];
   const available = product.onHand - product.reserved;
@@ -110,10 +122,10 @@ async function ProductAdmin({ params, searchParams }: Pick<Props, "params" | "se
 
       <ProductNotices notices={notices} />
 
-      <ProductDataForm productId={product.id} status={product.status} initial={productFormValues(product)}>
+      <ProductDataForm productId={product.id} status={product.status} initial={productFormValues(product)} naming={naming}>
         <div className={styles.layout}>
           <div className={styles.main}>
-            <ProductDataCard requiresQuote={product.requiresQuote} hasOptions={hasOptions} />
+            <ProductDataCard requiresQuote={product.requiresQuote} hasOptions={hasOptions} categoryLabels={categoryLabels} />
 
             <Card section id="imagenes" title="Imágenes">
               <ImageManager product={product} images={images} uploadsEnabled={hasMediaStorage()} />

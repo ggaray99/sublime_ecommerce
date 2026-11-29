@@ -36,6 +36,11 @@ Proposal: Claude Doc "Nombres automáticos por categoría: auditoría y propuest
   5. "No volver a asociar automáticamente una temática que Facu haya quitado."
   6. "Diferenciar visualmente en la edición la temática histórica de numeración y las temáticas actuales, para evitar confusiones."
   7. "Sobre la vista previa de una temática nueva, indicar que el número mostrado es estimativo y que el definitivo se asigna al guardar."
+- **S15 (stage 3 scope, 2026-11-29)** "Implementar la numeración automática de productos según su categoría comercial." "La secuencia debe funcionar independientemente para cada categoría." "Utilizar el servicio de numeración compartido implementado en la etapa 1. No duplicar lógica." Form (`/admin/productos`): "La categoría debe seleccionarse antes de generar el nombre." "Incorporar la opción "Nueva categoría…" dentro del formulario." "La creación de categorías debe respetar exactamente el comportamiento actual de `/admin/categorias`, incluida la visibilidad por defecto y el orden." "Al seleccionar una categoría, mostrar una vista previa del nombre automático." "Permitir que Facu escriba un nombre personalizado." "Los nombres personalizados también deben consumir el siguiente número de la secuencia." "Mostrar claramente si el nombre es automático o personalizado." "Si el nombre personalizado tiene forma de nombre automático, mostrar una advertencia no bloqueante." "Rechazar nombres sin letras ni números, tanto en frontend como en backend." "Resolver colisiones de slug mediante sufijos automáticos." "Si se edita el nombre posteriormente, conservar el slug actual."
+- **S16 (stage 3 numbering and history)** "Utilizar `name_category_id`, `name_number` y `name_source` incorporados en la etapa 1." "Continuar desde el mayor número existente, incluyendo productos archivados y nombres existentes con formato de numeración." "Nunca reutilizar números." "El número y la categoría histórica de numeración deben conservarse aunque el producto cambie de categoría o de nombre." "La categoría actual del producto puede modificarse libremente." "No renumerar ni modificar masivamente productos existentes."
+- **S17 (stage 3 special cases)** "Productos independientes del catálogo." "Productos base vinculados a `mockup_bases` y utilizados por los soportes del sistema." "Productos con variantes." "Categorías eliminadas o que tengan productos asociados históricamente mediante `name_category_id`." "Ampliar la protección de borrado de categorías para contemplar `name_category_id`. Si una categoría no puede eliminarse por su utilización histórica en la numeración, mostrar un mensaje funcional y claro, nunca un error técnico de PostgreSQL." "No modificar la relación entre diseños, soportes y productos base."
+- **S18 (stage 3 out of scope)** "Custom Lab." "Diseños ni su numeración." "CSV e importación/exportación." "API v1." "Duplicación de productos: debe conservar exactamente su comportamiento actual." "Precios, variantes, SKU, stock, inventario." "Carrito, checkout ni pedidos." "Contratos existentes de API." "No desplegar ni ejecutar migraciones en staging o producción."
+- **S19 (stage 3 checks)** Tests: "1. Primera alta de una categoría nueva." "2. Numeración consecutiva por categoría." "3. Continuidad desde productos existentes." "4. Inclusión de productos archivados." "5. Nombres personalizados." "6. Nombre personalizado con formato automático." "7. Cambio posterior de nombre." "8. Cambio posterior de categoría." "9. Conservación del número y categoría histórica." "10. Colisiones de slug." "11. Nombres vacíos o sin caracteres alfanuméricos." "12. Creación de categoría desde el formulario." "13. Productos base asociados a soportes." "14. Productos con variantes." "15. Protección al eliminar categorías." "16. Altas simultáneas y concurrencia real en PostgreSQL." "17. Altas fallidas sin consumir números." "18. Confirmar que CSV, API v1 y duplicación siguen funcionando exactamente como antes." Process: "Implementar en un commit independiente sobre `feat/auto-naming`." "Ejecutar las pruebas específicas." "Ejecutar concurrencia con PostgreSQL real." "Ejecutar suite completa, typecheck, lint y build contra una base local migrada." "Realizar una revisión independiente comparando contra el estado anterior." "Documentar las decisiones, pruebas y resultados en `odd/tasks/auto-naming.md`." "Detenerse al finalizar la etapa 3. No comenzar la etapa 4 ni desplegar en ningún entorno hasta recibir mi revisión y autorización."
 - **S10 (process)** "commits separados y revisables, respetando el orden de las cuatro etapas de la propuesta." "No avances automáticamente de una etapa a la siguiente sin presentar sus resultados y permitir la revisión." "Todavía no desplegar en producción."
 
 ## Tasks
@@ -44,7 +49,7 @@ Proposal: Claude Doc "Nombres automáticos por categoría: auditoría y propuest
 |---|---|---|---|---|---|
 | T1 | S1, S2, S3, S4, S7, S8, S9 | 1. Migration + numbering service | inline (no writer reason); independent verifier (risk items 1, 4) | done, reviewed by owner | `e8dce05` |
 | T2 | S1, S4, S7, S8, S11, S12, S13, S14 | 2. Designs (validation, repository, action, form) | inline (no writer reason); independent verifier (risk item 4) | done, approved by owner | `d90e0ee` + follow-up (L12) |
-| T3 | S2, S4, S5, S6, S7, S8 | 3. Products (+ "Nueva categoría…") | — | waiting | — |
+| T3 | S2, S4, S5, S6, S7, S8, S15–S19 | 3. Products (+ "Nueva categoría…") | inline (no writer reason); independent verifier (risk items 1, 4) | done, waiting for owner review | see L15 |
 | T4 | S10 | 4. QA on staging (when told) | — | waiting | — |
 
 ## Log
@@ -101,3 +106,50 @@ Proposal: Claude Doc "Nombres automáticos por categoría: auditoría y propuest
   - S14.1–5 already held in `d90e0ee`: `updateDesign` links only the posted themes and never touches `name_theme_id`, `name_number`, the name or the slug. The test "unticking the numbering theme…" now also asserts the slug and a second save that does not link the theme back.
   - S14.6: in the edit form, the themes fieldset is titled "Temáticas actuales". It shows "Temática de numeración (histórica): <label>", and the numbering theme's chip carries a "Numeración" badge.
   - S14.7: with "Nueva temática…" and a label that matches no existing theme, the hint reads "Número estimativo: el definitivo se asigna al guardar."
+- **L13 (2026-11-29, user request, verbatim excerpt):** "La etapa 2 está aprobada y cerrada en el commit `a186d7f`, sobre la rama `feat/auto-naming`." "Autorizo comenzar la etapa 3 de la propuesta de nombres automáticos." Scope, cases and checks quoted in S15–S19.
+- **L14 (T3 implementation, 2026-11-29):**
+  - Form gate: `parseProductCreate` and `parseProductUpdate` take `{ adminForm: true }` only from the admin actions. API v1, CSV and bulk changes call them without options, so their parsing is unchanged. The option:
+    - creating: reads `nameMode` (auto/custom); "auto" leaves name and slug blank for the database; a blank slug comes from the final name;
+    - creating and editing: refuses names without letters or numbers (`NAME_NEEDS_ALPHANUMERIC`).
+  - Create: `createProduct` with `nameMode` runs `createNumbered`. It is one statement: `nameCtes("product")`, then the product with `name_category_id` = its category, `name_number` and `name_source`, then the same variant/stock/movement/audit tail as before (shared `createTail` and `createParams`). The audit logs the final name, slug and number. A derived-slug conflict (23505) is retried up to 3 attempts, as for designs. A create without `nameMode` (API v1) runs the previous statement.
+  - Edit: `updateProduct` sets `name_source` like designs: "auto" whenever the saved name equals the generated one, kept when the name is unchanged, otherwise "custom". As with designs, a custom name identical to the generated one becomes "auto" on its next save; this is not visible anywhere. It never touches `name_category_id` or `name_number`. The category stays freely editable.
+  - "Nueva categoría…": the select value is `NEW_CATEGORY_OPTION` ("+nueva", which can never be a category id). `src/server/admin/new-category.ts` parses the label with `parseCategoryCreate` using the /admin/categorias defaults (visible, blank tagline and description) and creates it with `nextCategoryOrder`, the helper the categories page now uses too. An existing id is refused with "elegila de la lista", never reused, because similar names are not assumed to be the same category. The category is created only after the product data and photo are valid. If the product insert still fails afterwards (for example a taken SKU), the new category stays.
+  - Delete guard: `deleteCategory` refuses a category that numbered products. The message is functional: "N productos se numeraron con esta categoría (nombres «X NN») y la conservan como historial de su nombre, aunque ya estén en otra categoría: no se puede eliminar. Podés ocultarla." The DELETE's own guard also checks `name_category_id`.
+  - Form: `product-name-field.tsx`. Creating:
+    - "Categoría" (with "Nueva categoría…") moves to the top of "Datos del producto" and leaves "Organización";
+    - the name shows the preview with an Automático/Personalizado badge, "Usar el nombre automático", the non-blocking warning, and "Número estimativo" for a new category.
+    - Editing a numbered product:
+      - the badge, "Número de carga: X NN", and "Volver al nombre automático";
+      - "Categoría actual" with "Categoría de numeración (histórica): X".
+    - Products without a number keep their fields, with a "Sin número de carga" hint.
+    - Both forms block a bad name before sending.
+    - The after-create notice appends " Nombre: «X»." for numbered products.
+  - Not changed: duplication (the copy has no number), CSV import/export, API v1 responses (`toApiProduct` maps field by field), variants, SKU, stock, `mockup_bases`, designs, Custom Lab.
+  - Evidence:
+    - `tests/product-naming.test.mjs` 21/21 covers S19 cases 1–15, 17 and 18.
+    - `npm run test:concurrency` 20/20 at 25 and 60 rounds. That includes 4 product-repository races: new category, continuing after archived products, identical custom names (slugs `x`, `x-2`, `x-3`), and failed creates consuming nothing.
+    - Mutations:
+      - guard off: test 15 fails;
+      - numbering dispatch off: 13 tests fail;
+      - product retry off: the identical-names race fails.
+    - `npm test` 882/882. tsc, lint and build (local migrated DB) are OK.
+    - RED was not observed first: tests were written after the code, so the mutations stand in for it.
+  - Numbering note: when a category's counter starts, its baseline counts the products currently in it. That includes a product moved in from another category, as D3 counts every record of the group.
+- **L15 (T3 independent verification and fixes):**
+  - PASS on S15–S18 and every S19 case, with no blockers.
+  - A differential against `a186d7f` on fresh PGlite was identical apart from random ids. It covered:
+    - API v1 POST/PATCH/GET/bulk-upsert, including bodies with `nameMode` (still 422 "Campo no admitido.") and symbol-only names (still accepted);
+    - `duplicateProduct`, `changeProducts`, CSV export and import;
+    - table and audit dumps.
+  - Real PostgreSQL: 20/20, plus the verifier's own races:
+    - creates racing a category delete;
+    - deleting a category whose numbered product moved away;
+    - creates racing a product moved into the category.
+    No raw PostgreSQL error appeared, and no number repeated.
+  - Fixed after review:
+    - The delete of a category reported success when a product landed between the checks and the DELETE. The NOT EXISTS deleted nothing, yet the page said "eliminada". This was already present at the baseline (53 of 150 rounds there), and the stage-3 count query widened the window (143 of 150). Now no deleted row means "La categoría tiene productos o diseños." A test injects the race and fails without the fix.
+    - If the product insert fails after "Nueva categoría…" created the category, the form now keeps that category chosen and refreshes the lists. Before, resending tried to create it again and was refused.
+    - The delete message reads «X NN» instead of quoting «X 01», «X 02» names that may not exist.
+  - Left as is (advisories):
+    - The category label is read just before the create statement, so a rename landing in between numbers with the old label. The window is milliseconds and the number is unaffected.
+    - A custom name equal to the generated one becomes "auto" on its next save, the same as designs.

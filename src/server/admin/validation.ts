@@ -1,4 +1,5 @@
 import { themes } from "../../data/products.ts";
+import { hasAlphanumeric, NAME_NEEDS_ALPHANUMERIC, type NameSource } from "../../lib/naming.ts";
 import type { FieldErrors, Validated } from "../customers/validation.ts";
 
 /**
@@ -31,7 +32,21 @@ export type ProductContentInput = {
   catalogCode: string | null;
 };
 export type ProductUpdateInput = ProductContentInput & { priceMinor: number | null; status: ProductStatus };
-export type ProductCreateInput = ProductUpdateInput & { requiresQuote: boolean; sku: string | null; initialStock: number };
+export type ProductCreateInput = ProductUpdateInput & {
+  requiresQuote: boolean;
+  sku: string | null;
+  initialStock: number;
+  /**
+   * Set only by the admin form: the product takes the next number of its category
+   * (odd/tasks/auto-naming.md). "auto" = the generated name; "custom" = `name` as
+   * written. A blank slug then comes from the final name. Without it (API v1, CSV),
+   * the product is created as before, with no number.
+   */
+  nameMode?: NameSource;
+};
+
+/** Options of the admin form; API v1, CSV and bulk changes never pass them. */
+export type ProductFormOptions = { adminForm?: boolean };
 export type StockCountInput = { onHand: number; reason: StockReason; note: string };
 
 type Data = Record<string, unknown>;
@@ -132,16 +147,46 @@ function parseStatus(data: Data, errors: Errors, fallback?: ProductStatus): Prod
 const result = <T>(value: T, errors: Errors): Validated<T> =>
   Object.keys(errors).length ? { ok: false, errors: errors as FieldErrors<T> } : { ok: true, value };
 
-export function parseProductUpdate(data: Data, requiresQuote: boolean): Validated<ProductUpdateInput> {
+/** The admin form refuses a name without letters or numbers (it would leave nothing to read). */
+function requireAlphanumeric(content: ProductContentInput, errors: Errors) {
+  if (!errors.name && content.name && !hasAlphanumeric(content.name)) errors.name = NAME_NEEDS_ALPHANUMERIC;
+}
+
+/**
+ * The name and slug of a numbered create (admin form). "auto" leaves both blank:
+ * the database writes the generated name. A blank slug comes from the final name
+ * when the product is saved.
+ */
+function parseNumberedName(data: Data, content: ProductContentInput, errors: Errors): NameSource {
+  const nameMode: NameSource = str(data, "nameMode") === "custom" ? "custom" : "auto";
+  delete errors.name;
+  delete errors.slug;
+  const slug = str(data, "slug").toLowerCase();
+  if (slug && (!SLUG.test(slug) || slug.length > 80)) errors.slug = "Usá solo minúsculas, números y guiones (ej.: remera-ruido-visual).";
+  content.slug = slug;
+  if (nameMode === "auto") {
+    content.name = "";
+    return nameMode;
+  }
+  if (!content.name) errors.name = "Completá el nombre.";
+  else if (content.name.length > 120) errors.name = "El nombre puede tener hasta 120 caracteres.";
+  else if (!hasAlphanumeric(content.name)) errors.name = NAME_NEEDS_ALPHANUMERIC;
+  else if (!slug && !slugify(content.name)) errors.slug = "Escribí la URL: el nombre no tiene letras que sirvan para armarla.";
+  return nameMode;
+}
+
+export function parseProductUpdate(data: Data, requiresQuote: boolean, options: ProductFormOptions = {}): Validated<ProductUpdateInput> {
   const errors: Errors = {};
   const content = parseContent(data, errors);
+  if (options.adminForm) requireAlphanumeric(content, errors);
   return result({ ...content, priceMinor: parsePrice(data, requiresQuote, errors), status: parseStatus(data, errors) }, errors);
 }
 
 /** New products start as drafts unless told otherwise, so nothing half-loaded is sold. */
-export function parseProductCreate(data: Data): Validated<ProductCreateInput> {
+export function parseProductCreate(data: Data, options: ProductFormOptions = {}): Validated<ProductCreateInput> {
   const errors: Errors = {};
   const content = parseContent(data, errors);
+  const nameMode = options.adminForm ? parseNumberedName(data, content, errors) : undefined;
   const requiresQuote = bool(data.requiresQuote);
 
   const sku = str(data, "sku").toUpperCase() || null;
@@ -163,6 +208,7 @@ export function parseProductCreate(data: Data): Validated<ProductCreateInput> {
       status: parseStatus(data, errors, "draft"),
       sku,
       initialStock,
+      ...(nameMode ? { nameMode } : {}),
     },
     errors,
   );

@@ -1,10 +1,12 @@
 "use client";
 
-import { createContext, useActionState, useContext, type ReactNode } from "react";
+import { createContext, useActionState, useContext, useState, type ReactNode } from "react";
 import { createProductAction, updateProductAction } from "@/app/admin/actions";
 import { Button, Card, Input, Select, Textarea, type SelectOption } from "@/components/admin/ui";
 import type { AdminFormState } from "@/server/admin/guard";
+import type { NameSource } from "@/lib/naming";
 import { ErrorSummary, fieldId, ProductCheckbox, SavedMessage, useSaveToast } from "./product-form-parts";
+import { NewProductNameFields, ProductNameEditField, productNameProblem, type NameProblem } from "./product-name-field";
 import styles from "./product-page.module.css";
 
 /** Current values of a product, as the form fields expect them. */
@@ -37,6 +39,8 @@ const DATA_LABELS: Record<string, string> = {
 };
 
 const CREATE_LABELS: Record<string, string> = {
+  categoryId: "Categoría",
+  newCategory: "Nueva categoría",
   ...DATA_LABELS,
   sku: "SKU",
   initialStock: "Stock inicial",
@@ -70,12 +74,13 @@ function ContentFields({
   mode,
   requiresQuote,
   hasOptions,
-}: FieldsProps & { mode: "create" | "edit"; requiresQuote: boolean; hasOptions: boolean }) {
+  nameField,
+}: FieldsProps & { mode: "create" | "edit"; requiresQuote: boolean; hasOptions: boolean; nameField: ReactNode }) {
   const error = (key: string) => state.fields?.[key];
   const id = (key: string) => fieldId(idPrefix, key);
   return (
     <>
-      <Input id={id("name")} form={form} name="name" label="Nombre" required defaultValue={value("name")} error={error("name")} />
+      {nameField}
       <div className={styles.grid2}>
         <Input
           id={id("slug")}
@@ -84,7 +89,7 @@ function ContentFields({
           label="URL (slug)"
           defaultValue={value("slug")}
           error={error("slug")}
-          hint={mode === "create" ? "Vacío = se genera desde el nombre." : "Cambiarla rompe los enlaces ya compartidos."}
+          hint={mode === "create" ? "Vacío = se genera desde el nombre final." : "Cambiarla rompe los enlaces ya compartidos."}
         />
         {requiresQuote ? (
           <p className={styles.muted}>Producto a pedido: se cotiza en cada encargo, no lleva precio fijo.</p>
@@ -130,21 +135,38 @@ function OrganizationFields({
   categories,
   themes,
   featured,
-}: FieldsProps & { categories: SelectOption[]; themes: SelectOption[]; featured: boolean }) {
+  withCategory = true,
+  numberingCategory = null,
+}: FieldsProps & {
+  categories: SelectOption[];
+  themes: SelectOption[];
+  featured: boolean;
+  /** Creating, the category is chosen with the name (it numbers it). */
+  withCategory?: boolean;
+  /** Editing a numbered product: the category it was numbered in, shown apart from the current one. */
+  numberingCategory?: string | null;
+}) {
   const error = (key: string) => state.fields?.[key];
   const id = (key: string) => fieldId(idPrefix, key);
   return (
     <>
-      <Select
-        id={id("categoryId")}
-        form={form}
-        name="categoryId"
-        label="Categoría"
-        required
-        options={categories}
-        defaultValue={value("categoryId")}
-        error={error("categoryId")}
-      />
+      {withCategory && (
+        <Select
+          id={id("categoryId")}
+          form={form}
+          name="categoryId"
+          label={numberingCategory ? "Categoría actual" : "Categoría"}
+          required
+          options={categories}
+          defaultValue={value("categoryId")}
+          error={error("categoryId")}
+          hint={
+            numberingCategory
+              ? `Categoría de numeración (histórica): ${numberingCategory}. No cambia nunca; cambiar la categoría actual no cambia el nombre, el número ni la URL.`
+              : undefined
+          }
+        />
+      )}
       <Select id={id("theme")} form={form} name="theme" label="Temática" required options={themes} defaultValue={value("theme")} error={error("theme")} />
       <Input id={id("tags")} form={form} name="tags" label="Etiquetas" hint="Separadas por coma. Se usan en la búsqueda." defaultValue={value("tags")} error={error("tags")} />
       <Input
@@ -172,7 +194,16 @@ const valuesOf = (state: AdminFormState, initial: ProductFormValues) => ({
 const DATA_FORM_ID = "product-data-form";
 const EDIT_PREFIX = "product";
 
-type DataContext = { state: AdminFormState; pending: boolean; initial: ProductFormValues };
+/** A numbered product's name data (odd/tasks/auto-naming.md); null without a number. */
+export type ProductNaming = { source: NameSource; generatedName: string; loadNumber: string; categoryLabel: string } | null;
+
+type DataContext = {
+  state: AdminFormState;
+  pending: boolean;
+  initial: ProductFormValues;
+  naming: ProductNaming;
+  clientError: NameProblem | null;
+};
 const ProductDataContext = createContext<DataContext | null>(null);
 
 function useProductData(): DataContext {
@@ -192,18 +223,31 @@ export function ProductDataForm({
   productId,
   status,
   initial,
+  naming = null,
   children,
 }: {
   productId: string;
   status: string;
   initial: ProductFormValues;
+  naming?: ProductNaming;
   children: ReactNode;
 }) {
   const [state, action, pending] = useActionState(updateProductAction, {});
+  const [clientError, setClientError] = useState<NameProblem | null>(null);
   useSaveToast(state);
   return (
-    <ProductDataContext.Provider value={{ state, pending, initial }}>
-      <form id={DATA_FORM_ID} action={action} noValidate>
+    <ProductDataContext.Provider value={{ state, pending, initial, naming, clientError }}>
+      <form
+        id={DATA_FORM_ID}
+        action={action}
+        noValidate
+        onSubmit={(event) => {
+          // The server checks the same; this keeps a name without letters or numbers from even being sent.
+          const problem = productNameProblem(event.currentTarget, false);
+          setClientError(problem);
+          if (problem) event.preventDefault();
+        }}
+      >
         <input type="hidden" name="productId" value={productId} />
         <input type="hidden" name="status" value={status} />
       </form>
@@ -220,8 +264,17 @@ function SaveDataButton({ pending }: { pending: boolean }) {
   );
 }
 
-export function ProductDataCard({ requiresQuote, hasOptions }: { requiresQuote: boolean; hasOptions: boolean }) {
-  const { state, pending, initial } = useProductData();
+export function ProductDataCard({
+  requiresQuote,
+  hasOptions,
+  categoryLabels,
+}: {
+  requiresQuote: boolean;
+  hasOptions: boolean;
+  /** Category labels, for the warning about names shaped like automatic ones. */
+  categoryLabels: string[];
+}) {
+  const { state, pending, initial, naming, clientError } = useProductData();
   const { value } = valuesOf(state, initial);
   return (
     <Card
@@ -244,6 +297,17 @@ export function ProductDataCard({ requiresQuote, hasOptions }: { requiresQuote: 
         mode="edit"
         requiresQuote={requiresQuote}
         hasOptions={hasOptions}
+        nameField={
+          <ProductNameEditField
+            state={state}
+            idPrefix={EDIT_PREFIX}
+            form={DATA_FORM_ID}
+            initialName={initial.name}
+            naming={naming}
+            categoryLabels={categoryLabels}
+            clientError={clientError}
+          />
+        }
       />
       <p className={styles.muted}>«Guardar datos» guarda esta sección y Organización.</p>
     </Card>
@@ -251,7 +315,7 @@ export function ProductDataCard({ requiresQuote, hasOptions }: { requiresQuote: 
 }
 
 export function ProductOrganizationCard({ categories, themes }: { categories: SelectOption[]; themes: SelectOption[] }) {
-  const { state, pending, initial } = useProductData();
+  const { state, pending, initial, naming } = useProductData();
   const { value, featured } = valuesOf(state, initial);
   return (
     <Card
@@ -272,6 +336,7 @@ export function ProductOrganizationCard({ categories, themes }: { categories: Se
         categories={categories}
         themes={themes}
         featured={featured}
+        numberingCategory={naming?.categoryLabel ?? null}
       />
       <p className={styles.muted}>Se guarda junto con Datos del producto.</p>
     </Card>
@@ -288,23 +353,54 @@ export function NewProductForm({
   categories,
   themes,
   uploadsEnabled,
+  nextNames,
 }: {
   initial: ProductFormValues;
   categories: SelectOption[];
   themes: SelectOption[];
   uploadsEnabled: boolean;
+  /** The next automatic name per category id (a preview; the number is taken on save). */
+  nextNames: Record<string, string>;
 }) {
   const [state, action, pending] = useActionState(createProductAction, {});
+  const [clientError, setClientError] = useState<NameProblem | null>(null);
   const { value, featured } = valuesOf(state, initial);
   const id = (key: string) => fieldId(CREATE_PREFIX, key);
   const error = (key: string) => state.fields?.[key];
 
   return (
-    <form action={action} noValidate className={styles.layout}>
+    <form
+      action={action}
+      noValidate
+      className={styles.layout}
+      onSubmit={(event) => {
+        // The server checks the same; this keeps a form without a category or with a bad name from even being sent.
+        const problem = productNameProblem(event.currentTarget, true, categories);
+        setClientError(problem);
+        if (problem) event.preventDefault();
+      }}
+    >
       <div className={styles.main}>
         <Card section id="nuevo-datos" title="Datos del producto">
           <ErrorSummary state={state} labels={CREATE_LABELS} idPrefix={CREATE_PREFIX} />
-          <ContentFields state={state} value={value} idPrefix={CREATE_PREFIX} mode="create" requiresQuote={false} hasOptions={false} />
+          <ContentFields
+            state={state}
+            value={value}
+            idPrefix={CREATE_PREFIX}
+            mode="create"
+            requiresQuote={false}
+            hasOptions={false}
+            nameField={
+              <NewProductNameFields
+                key={`${state.values?.categoryId ?? ""}|${state.values?.nameMode ?? ""}|${state.values?.name ?? ""}`}
+                state={state}
+                idPrefix={CREATE_PREFIX}
+                categories={categories}
+                nextNames={nextNames}
+                clientError={clientError}
+              />
+            }
+          />
         </Card>
 
         <Card section id="nuevo-alta" title="Alta">
@@ -362,7 +458,15 @@ export function NewProductForm({
           />
         </Card>
         <Card section id="nuevo-organizacion" title="Organización">
-          <OrganizationFields state={state} value={value} idPrefix={CREATE_PREFIX} categories={categories} themes={themes} featured={featured} />
+          <OrganizationFields
+            state={state}
+            value={value}
+            idPrefix={CREATE_PREFIX}
+            categories={categories}
+            themes={themes}
+            featured={featured}
+            withCategory={false}
+          />
         </Card>
         <div className={styles.saveRow}>
           <Button href="/admin/productos" variant="secondary">

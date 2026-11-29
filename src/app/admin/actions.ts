@@ -3,7 +3,9 @@
 import { redirect } from "next/navigation";
 import { catalogChanged, dataError, formValues, requireAdmin, type AdminFormState } from "@/server/admin/guard";
 import { parseImageAlt, parsePesos, parseProductCreate, parseProductUpdate, parseStockCount } from "@/server/admin/validation";
-import { getAdminRepository, getImageRepository, getProductExtrasRepository, getVariantRepository } from "@/server/admin/session";
+import { getAdminRepository, getCategoryRepository, getImageRepository, getProductExtrasRepository, getVariantRepository } from "@/server/admin/session";
+import { createNewCategory, parseNewCategory } from "@/server/admin/new-category";
+import { NEW_CATEGORY_OPTION } from "@/lib/naming";
 import { parseProductExtras } from "@/server/admin/product-extras";
 import { parseOptionDefinitions } from "@/server/admin/variants";
 import { deleteStoredImage, hasMediaStorage, storeImage } from "@/server/media/public-files";
@@ -20,12 +22,20 @@ import { inventoryDetail } from "@/server/inventory/admin-detail";
  * Creates the product and, optionally, its first photo. The photo is validated
  * before the product exists, so a bad file never leaves a half-created product;
  * if only storing the photo fails, the product stays and the page says so.
+ * The product takes the next number of its category (odd/tasks/auto-naming.md);
+ * a category typed in "Nueva categoría…" is created first, once everything else
+ * is valid.
  */
 export async function createProductAction(_state: AdminFormState, form: FormData): Promise<AdminFormState> {
   const admin = await requireAdmin();
   const values = formValues(form);
-  const parsed = parseProductCreate(values);
-  if (!parsed.ok) return { fields: parsed.errors, values };
+  const creatingCategory = values.categoryId === NEW_CATEGORY_OPTION;
+  // A valid placeholder id while the new category does not exist yet; replaced below.
+  const parsed = parseProductCreate(creatingCategory ? { ...values, categoryId: "nueva-categoria" } : values, { adminForm: true });
+  const newCategory = creatingCategory ? parseNewCategory(values.newCategory ?? "") : null;
+  if (!parsed.ok || (newCategory && !newCategory.ok)) {
+    return { fields: { ...(parsed.ok ? {} : parsed.errors), ...(newCategory && !newCategory.ok ? newCategory.errors : {}) }, values };
+  }
 
   const file = form.get("file");
   const photo = file instanceof File && file.size && hasMediaStorage() ? new Uint8Array(await file.arrayBuffer()) : null;
@@ -39,10 +49,20 @@ export async function createProductAction(_state: AdminFormState, form: FormData
   }
 
   let productId: string;
+  let createdCategory: string | null = null;
   try {
-    productId = (await getAdminRepository().createProduct(admin, parsed.value)).id;
+    let categoryId = parsed.value.categoryId;
+    if (newCategory?.ok) {
+      const created = await createNewCategory(getCategoryRepository(), admin, newCategory.value);
+      if ("error" in created) return { fields: { newCategory: created.error }, values };
+      categoryId = createdCategory = created.id;
+    }
+    productId = (await getAdminRepository().createProduct(admin, { ...parsed.value, categoryId })).id;
   } catch (error) {
-    return dataError(error, values);
+    if (!createdCategory) return dataError(error, values);
+    // The new category exists already: list it and keep it chosen, so sending again does not try to create it twice.
+    catalogChanged("/admin/categorias", "/admin/productos/nuevo");
+    return dataError(error, { ...values, categoryId: createdCategory, newCategory: "" });
   }
 
   let photoFailed = false;
@@ -58,7 +78,7 @@ export async function createProductAction(_state: AdminFormState, form: FormData
       photoFailed = true;
     }
   }
-  catalogChanged();
+  catalogChanged(...(creatingCategory ? ["/admin/categorias"] : []));
   redirect(`/admin/productos/${productId}?creado=1${photoFailed ? "&imagen=error" : ""}`);
 }
 
@@ -69,7 +89,7 @@ export async function updateProductAction(_state: AdminFormState, form: FormData
   const repo = getAdminRepository();
   try {
     const product = await repo.getProduct(productId);
-    const parsed = parseProductUpdate(values, product.requiresQuote);
+    const parsed = parseProductUpdate(values, product.requiresQuote, { adminForm: true });
     if (!parsed.ok) return { fields: parsed.errors, values };
     await repo.updateProduct(admin, productId, parsed.value);
   } catch (error) {

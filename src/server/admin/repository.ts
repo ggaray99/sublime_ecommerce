@@ -1,5 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { QueryFn } from "../customers/repository.ts";
+import type { NameSource } from "../../lib/naming.ts";
+import { autoNameSql, createNamingRepository, nameCtes, nameParams } from "../naming/repository.ts";
 import { LOW_STOCK, PAGE_SIZE, type ProductSearch } from "./product-search.ts";
 import type { ProductCreateInput, ProductStatus, ProductUpdateInput, StockCountInput } from "./validation.ts";
 
@@ -31,6 +33,16 @@ export type AdminProduct = {
   /** Option names (e.g. ["Talle"]); empty for single-variant products. */
   optionNames: string[];
   variantCount: number;
+  /**
+   * The category the product was numbered in and its number (odd/tasks/auto-naming.md);
+   * both null for products created without a number. Historical: they never change,
+   * whatever the current category or name. API v1 does not expose them.
+   */
+  nameCategoryId: string | null;
+  /** The current label of `nameCategoryId`. */
+  nameCategoryLabel: string | null;
+  nameNumber: number | null;
+  nameSource: NameSource;
 };
 
 export type StockMovement = { id: string; sku: string; deltaOnHand: number; reason: string; actor: string; note: string; createdAt: Date };
@@ -121,6 +133,10 @@ type ProductRow = {
   updated_at: Date;
   option_names: string[];
   variant_count: number;
+  name_category_id: string | null;
+  name_category_label: string | null;
+  name_number: number | null;
+  name_source: NameSource;
 };
 
 const toProduct = (row: ProductRow): AdminProduct => ({
@@ -146,6 +162,10 @@ const toProduct = (row: ProductRow): AdminProduct => ({
   updatedAt: new Date(row.updated_at),
   optionNames: row.option_names,
   variantCount: row.variant_count,
+  nameCategoryId: row.name_category_id,
+  nameCategoryLabel: row.name_category_label,
+  nameNumber: row.name_number,
+  nameSource: row.name_source,
 });
 
 type ProductListRow = ProductRow & {
@@ -171,7 +191,8 @@ const ACTIVE_STOCK = `
 const selectProducts = (extra = "") => `
   SELECT p.legacy_id, p.name, p.slug, p.description, p.category_id, p.theme, p.tags, p.details, p.featured,
          p.catalog_code, v.sku, p.status, p.requires_quote, v.price_minor, v.track_stock, i.on_hand, i.reserved,
-         p.option_names,${extra}
+         p.option_names, p.name_category_id, p.name_number, p.name_source,
+         (SELECT nc.label FROM categories nc WHERE nc.id = p.name_category_id) AS name_category_label,${extra}
          (SELECT count(*)::int FROM product_variants pv WHERE pv.product_id = p.id AND pv.active) AS variant_count,
          coalesce(
            (SELECT im.url FROM product_images im WHERE im.product_id = p.id ORDER BY im.sort_order LIMIT 1),
@@ -243,6 +264,51 @@ export function productChanges(current: AdminProduct, next: ProductUpdateInput) 
 }
 
 /**
+ * The rest of a product create, after the `product` CTE: the default variant, the
+ * initial stock and its movement, and the audit entry (`changes` is its SQL).
+ * Placeholders: $1 id, $7 requires quote, $13 SKU, $14 price, $15 initial stock,
+ * $16/$17 actor, $18 the input as JSON (see createParams).
+ */
+const createTail = (changes: string) => `variant AS (
+             INSERT INTO product_variants (product_id, sku, price_minor, track_stock, is_default)
+             SELECT id, $13, $14::bigint, NOT $7::boolean, true FROM product
+             RETURNING id, track_stock
+           ),
+           stock AS (
+             INSERT INTO inventory (variant_id, on_hand) SELECT id, $15::int FROM variant WHERE track_stock
+             RETURNING variant_id
+           ),
+           movement AS (
+             INSERT INTO inventory_movements (variant_id, delta_on_hand, reason, actor, note)
+             SELECT variant_id, $15::int, 'initial_count', $17, 'Alta del producto' FROM stock WHERE $15::int > 0
+             RETURNING id
+           )
+           INSERT INTO audit_logs (actor_auth_user_id, actor_email, action, entity, entity_id, changes)
+           SELECT $16, $17, 'product.create', 'product', $1, ${changes} FROM product`;
+
+/** $1…$18 of a product create, in the order `createTail` and the `product` CTEs read them. */
+const createParams = (actor: Admin, input: ProductCreateInput, productId: string, sku: string) => [
+  productId,
+  input.slug,
+  input.name,
+  input.description,
+  input.categoryId,
+  input.catalogCode,
+  input.requiresQuote,
+  input.status,
+  input.tags,
+  input.theme,
+  input.featured,
+  input.details,
+  sku,
+  input.requiresQuote ? null : input.priceMinor,
+  input.initialStock,
+  actor.authUserId,
+  actor.email,
+  JSON.stringify({ ...input, sku }),
+];
+
+/**
  * Catalog administration over the 0001/0003/0004 schema. Every change is a
  * single SQL statement (data-modifying CTEs), so the change, its stock movement
  * and its audit entry are committed together or not at all.
@@ -253,6 +319,50 @@ export function createAdminRepository(sql: QueryFn) {
     const [row] = (await sql.query(`${SELECT_PRODUCTS} WHERE p.legacy_id = $1`, [productId])) as ProductRow[];
     if (!row) throw new AdminDataError("not_found", "El producto no existe.");
     return toProduct(row);
+  }
+
+  /**
+   * A product numbered in its category (odd/tasks/auto-naming.md): one statement
+   * takes the number (src/server/naming), writes the product with its generated or
+   * hand-written name, its variant, stock and audit entry. The category it is
+   * numbered in is its category at create; later changes of category or name keep
+   * the number. A blank slug comes from the final name; if another create takes that
+   * slug at the same moment the statement is refused without consuming the number,
+   * and it is retried (twice at most) so that it picks the next suffix.
+   */
+  async function createNumbered(actor: Admin, input: ProductCreateInput): Promise<AdminProduct> {
+    const label = await createNamingRepository(sql).groupLabel("product", input.categoryId);
+    if (label === null) throw new AdminDataError("not_found", "La categoría elegida no existe.");
+    const name = nameParams(label, input.nameMode === "custom" ? input.name : null);
+    const productId = newProductId();
+    const sku = input.sku ?? `SUB-${productId.toUpperCase()}`;
+    const params = createParams(actor, input, productId, sku);
+    // $2 = the slug written by hand or NULL; $3 = the custom name or NULL (automatic).
+    params[1] = input.slug || null;
+    params[2] = name.custom;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await sql.query(
+          `WITH ${nameCtes("product", { group: "$5", label: "$19", custom: "$3", slugBase: "$20" })},
+           product AS (
+             INSERT INTO products (legacy_id, slug, name, description, category_id, catalog_code, requires_quote,
+                                   status, tags, theme, featured, details, sort_order, name_category_id, name_number, name_source)
+             SELECT $1, coalesce($2::text, named.slug), named.name, $4, $5, $6, $7, $8, $9::text[], $10, $11, $12::text[],
+                    coalesce((SELECT max(sort_order) FROM products), 0) + 1, $5, named.name_number, named.name_source
+             FROM named
+             RETURNING id, name, slug, name_number
+           ),
+           ${createTail("$18::jsonb || jsonb_build_object('name', name, 'slug', slug, 'nameNumber', name_number)")}`,
+          [...params, name.label, name.slugBase],
+        );
+        return getProduct(productId);
+      } catch (error) {
+        const pg = error as PgError;
+        const slugTaken = pg?.code === "23505" && `${pg.constraint ?? ""}`.includes("slug");
+        if (slugTaken && !input.slug && attempt < 3) continue;
+        throw conflictError(error) ?? error;
+      }
+    }
   }
 
   /**
@@ -467,7 +577,13 @@ export function createAdminRepository(sql: QueryFn) {
            product_update AS (
              UPDATE products SET name = $2, slug = $3, description = $4, category_id = $5, theme = $6,
                     tags = $7::text[], details = $8::text[], featured = $9, catalog_code = $10, status = $11,
-                    updated_at = now()
+                    updated_at = now(),
+                    -- The number and its category never change; the name is "auto" again only when it is the generated one.
+                    name_source = CASE
+                      WHEN products.name_number IS NULL THEN products.name_source
+                      WHEN $2 = (SELECT ${autoNameSql("nc.label", "products.name_number")} FROM categories nc WHERE nc.id = products.name_category_id) THEN 'auto'
+                      WHEN $2 = products.name THEN products.name_source
+                      ELSE 'custom' END
              FROM target WHERE products.id = target.id
              RETURNING products.id
            ),
@@ -504,9 +620,12 @@ export function createAdminRepository(sql: QueryFn) {
 
     /**
      * Creates a product with its default variant, the initial stock count (as an
-     * inventory movement) and an audit entry, all in one statement.
+     * inventory movement) and an audit entry, all in one statement. With `nameMode`
+     * (the admin form) the product also takes the next number of its category in
+     * that statement (see createNumbered).
      */
     async createProduct(actor: Admin, input: ProductCreateInput): Promise<AdminProduct> {
+      if (input.nameMode) return createNumbered(actor, input);
       const productId = newProductId();
       const sku = input.sku ?? `SUB-${productId.toUpperCase()}`;
       try {
@@ -518,42 +637,8 @@ export function createAdminRepository(sql: QueryFn) {
                     coalesce((SELECT max(sort_order) FROM products), 0) + 1
              RETURNING id
            ),
-           variant AS (
-             INSERT INTO product_variants (product_id, sku, price_minor, track_stock, is_default)
-             SELECT id, $13, $14::bigint, NOT $7::boolean, true FROM product
-             RETURNING id, track_stock
-           ),
-           stock AS (
-             INSERT INTO inventory (variant_id, on_hand) SELECT id, $15::int FROM variant WHERE track_stock
-             RETURNING variant_id
-           ),
-           movement AS (
-             INSERT INTO inventory_movements (variant_id, delta_on_hand, reason, actor, note)
-             SELECT variant_id, $15::int, 'initial_count', $17, 'Alta del producto' FROM stock WHERE $15::int > 0
-             RETURNING id
-           )
-           INSERT INTO audit_logs (actor_auth_user_id, actor_email, action, entity, entity_id, changes)
-           SELECT $16, $17, 'product.create', 'product', $1, $18::jsonb FROM product`,
-          [
-            productId,
-            input.slug,
-            input.name,
-            input.description,
-            input.categoryId,
-            input.catalogCode,
-            input.requiresQuote,
-            input.status,
-            input.tags,
-            input.theme,
-            input.featured,
-            input.details,
-            sku,
-            input.requiresQuote ? null : input.priceMinor,
-            input.initialStock,
-            actor.authUserId,
-            actor.email,
-            JSON.stringify({ ...input, sku }),
-          ],
+           ${createTail("$18::jsonb")}`,
+          createParams(actor, input, productId, sku),
         );
       } catch (error) {
         throw conflictError(error) ?? error;

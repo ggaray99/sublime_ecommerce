@@ -20,8 +20,14 @@ export function autoName(label: string, number: number): string {
   return `${label} ${formatNameNumber(number)}`;
 }
 
-/** The value of the "new theme / new category…" option in a group selector. */
+/** The value of the "Nueva temática…" option in the design theme selector (theme ids are uuids). */
 export const NEW_GROUP_OPTION = "nueva";
+
+/**
+ * The value of the "Nueva categoría…" option in the product category selector. The "+"
+ * can never be part of a category id, so it cannot clash with a real category.
+ */
+export const NEW_CATEGORY_OPTION = "+nueva";
 
 /** Shown in the form and returned by the server for a name without letters or numbers. */
 export const NAME_NEEDS_ALPHANUMERIC = "El nombre necesita al menos una letra o un número.";

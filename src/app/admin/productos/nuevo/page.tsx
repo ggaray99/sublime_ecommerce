@@ -6,7 +6,7 @@ import { NewProductForm } from "@/components/admin/products/product-form";
 import styles from "@/components/admin/products/product-page.module.css";
 import { AdminUnavailable, loadCategoryOptions, themeOptions } from "@/components/admin/shared";
 import { Breadcrumbs, PageHeader, Skeleton, SkeletonBlock, SkeletonText, Stack } from "@/components/admin/ui";
-import { adminAvailable, getCurrentAdmin } from "@/server/admin/session";
+import { adminAvailable, getCurrentAdmin, getNamingRepository } from "@/server/admin/session";
 import { hasMediaStorage } from "@/server/media/public-files";
 
 export const metadata: Metadata = {
@@ -19,7 +19,9 @@ async function NewProduct() {
   await connection();
   if (!adminAvailable()) return <AdminUnavailable />;
   if (!(await getCurrentAdmin())) notFound();
-  const categoryOptions = await loadCategoryOptions();
+  const [categoryOptions, next] = await Promise.all([loadCategoryOptions(), getNamingRepository().nextNumbers("product")]);
+  // The name preview of each category (odd/tasks/auto-naming.md); the number is taken on save.
+  const nextNames = Object.fromEntries(Object.entries(next).map(([categoryId, group]) => [categoryId, group.name]));
 
   return (
     <Stack gap={4}>
@@ -34,7 +36,8 @@ async function NewProduct() {
           name: "",
           slug: "",
           description: "",
-          categoryId: categoryOptions[0]?.value ?? "",
+          // Chosen first, in the name field: it numbers the name.
+          categoryId: "",
           theme: themeOptions[0].value,
           tags: "",
           details: "",
@@ -46,6 +49,7 @@ async function NewProduct() {
         categories={categoryOptions}
         themes={themeOptions}
         uploadsEnabled={hasMediaStorage()}
+        nextNames={nextNames}
       />
     </Stack>
   );

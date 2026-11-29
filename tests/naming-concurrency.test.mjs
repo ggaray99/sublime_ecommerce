@@ -8,6 +8,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import pg from "pg";
+import { createAdminRepository } from "../src/server/admin/repository.ts";
 import { createDesignRepository } from "../src/server/designs/repository.ts";
 import { createNamingRepository, nameCtes, nameParams } from "../src/server/naming/repository.ts";
 
@@ -185,6 +186,65 @@ describe("automatic names under real concurrency (PostgreSQL)", { skip: safe ? f
         assert.equal(results.length - ok.length, WRITERS / 4, `round ${round}`);
         assert.deepEqual(ok.sort((a, b) => a - b), range(1, ok.length), `round ${round}`);
         assert.equal(await lastNumber("design", id), ok.length);
+      }
+    });
+  });
+
+  describe("through the products repository (stage 3)", () => {
+    const admin = { authUserId: "auth-admin", email: "admin@example.com", role: "owner" };
+    let products;
+    before(() => {
+      products = createAdminRepository({ query: async (text, params) => (await pool.query(text, params)).rows });
+    });
+    const input = (categoryId, overrides = {}) => ({
+      name: "", slug: "", description: "", categoryId, theme: "grafico", tags: [], details: [], featured: false, catalogCode: null,
+      priceMinor: 1000, status: "draft", requiresQuote: false, sku: null, initialStock: 0, nameMode: "auto", ...overrides,
+    });
+    const create = (categoryId, overrides) => products.createProduct(admin, input(categoryId, overrides));
+
+    it("simultaneous creates in a new category get 01…N, with distinct slugs", async () => {
+      for (let round = 0; round < ROUNDS; round++) {
+        const id = await newCategory(`Gorras ${round}`);
+        const results = await Promise.all(range(0, WRITERS).map(() => create(id)));
+        assert.deepEqual(results.map((p) => p.nameNumber).sort((a, b) => a - b), range(1, WRITERS), `round ${round}`);
+        assert.equal(new Set(results.map((p) => p.slug)).size, WRITERS);
+        assert.equal(await lastNumber("product", id), WRITERS);
+      }
+    });
+
+    it("simultaneous creates in a category with products continue after them, archived included", async () => {
+      for (let round = 0; round < ROUNDS; round++) {
+        const id = await newCategory(`Buzos ${round}`);
+        for (const status of ["active", "archived", "archived"]) {
+          await products.createProduct(admin, { ...input(id, { name: unique("Buzo"), slug: unique("buzo"), status }), nameMode: undefined });
+        }
+        const results = await Promise.all(range(0, WRITERS).map(() => create(id)));
+        assert.deepEqual(results.map((p) => p.nameNumber).sort((a, b) => a - b), range(4, WRITERS), `round ${round}`);
+      }
+    });
+
+    it("the same custom name at once is saved every time: the retry picks the next free slug", async () => {
+      for (let round = 0; round < ROUNDS; round++) {
+        const id = await newCategory(`Iguales ${round}`);
+        const name = `Taza ${round} cerámica`;
+        const results = await Promise.all(range(0, 3).map(() => create(id, { nameMode: "custom", name })));
+        assert.deepEqual(results.map((p) => p.nameNumber).sort((a, b) => a - b), [1, 2, 3], `round ${round}`);
+        const base = `taza-${round}-ceramica`;
+        assert.deepEqual(results.map((p) => p.slug).sort(), [base, `${base}-2`, `${base}-3`], `round ${round}`);
+      }
+    });
+
+    it("a failed create in a race consumes nothing", async () => {
+      for (let round = 0; round < ROUNDS; round++) {
+        const id = await newCategory(`Fallas ${round}`);
+        const sku = unique("SKU").toUpperCase();
+        await products.createProduct(admin, { ...input(id, { name: unique("Ocupa"), slug: unique("ocupa"), sku }), nameMode: undefined });
+        // Every fourth create reuses that SKU and is refused by the database.
+        const results = await Promise.allSettled(range(0, WRITERS).map((i) => create(id, i % 4 === 0 ? { sku } : {})));
+        const ok = results.filter((r) => r.status === "fulfilled").map((r) => r.value.nameNumber);
+        assert.equal(results.length - ok.length, WRITERS / 4, `round ${round}`);
+        assert.deepEqual(ok.sort((a, b) => a - b), range(2, ok.length), `round ${round}: after the product already there`);
+        assert.equal(await lastNumber("product", id), ok.length + 1);
       }
     });
   });
