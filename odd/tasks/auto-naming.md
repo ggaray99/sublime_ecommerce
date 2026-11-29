@@ -213,3 +213,20 @@ Proposal: Claude Doc "Nombres automáticos por categoría: auditoría y propuest
   - Cart emptied in the user's browser.
   - Remain (documented): the theme "QA Perros" (no admin delete; it does not appear in the store); the 3 archived products; the hidden category `qa-tazas` (protected by numbering history); counters `design/QA Perros = 2` and `product/qa-tazas = 2`, so the numbers are never reused.
   - No real data touched; no SQL; production untouched.
+- **L23 (2026-11-29, user request, verbatim):** "hace todo lo necesario para que prod quede igual a qa"
+- **L24 (production release, 2026-11-29 ~22:10 UTC):**
+  - Before (read-only):
+    - production ran `main @ 9b1d754` in maintenance (`SUBLIME_MAINTENANCE=1`), no `PRODUCTION_BRANCH` (so `main`);
+    - `sublime_prod` migrations up to `0019`;
+    - 1 product, 1 category, 1 order.
+  - Backup `20261129-2207`: `sublime_prod.dump`, `sublime_staging.dump`, globals and media, 192 MB, on the VPS. The encrypted Drive copy was still uploading when this was written.
+  - `main` fast-forwarded `9b1d754..7c33b40`, the commit staging runs.
+  - `sudo -u deploy bash /srv/sublime/src/deploy/deploy-production.sh`: exit 0. It applied `0020`–`0028`, built and started the container. Message: "tienda desplegada (main @ 7c33b40) … (en mantenimiento)".
+  - After:
+    - `.production-sha` = `7c33b40` (same as staging);
+    - 0 errors in the new container;
+    - migrations up to `0028`;
+    - data unchanged (1/1/1, 0 counters);
+    - `/` and `/tienda` 200 (maintenance page, noindex), `/admin` 307 → login, `robots.txt` 200.
+  - Not done (out of request): opening the store (maintenance stays on); SEO launch (`SITE_INDEXABLE`, deploy/README.md); QA data is not copied (production keeps its own data).
+  - Recovery if needed: restore `sublime_prod.dump` from `20261129-2207` and redeploy `9b1d754` (`src-production.previous` holds the previous code).
