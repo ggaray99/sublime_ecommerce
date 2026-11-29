@@ -153,3 +153,27 @@ Proposal: Claude Doc "Nombres automáticos por categoría: auditoría y propuest
   - Left as is (advisories):
     - The category label is read just before the create statement, so a rename landing in between numbers with the old label. The window is milliseconds and the number is unaffected.
     - A custom name equal to the generated one becomes "auto" on its next save, the same as designs.
+- **L16 (2026-11-29, user request, verbatim excerpt):** "Autorizo comenzar la etapa 4: validación funcional en staging." "No modificar ni migrar producción. No sobrescribir datos de staging ni ejecutar limpiezas masivas." "Si aparece un bloqueo, detenerse, corregirlo y repetir las pruebas afectadas." "No desplegar en producción. No avanzar más allá de QA sin mi aprobación." Authorized steps (chat): Hostinger web console in the user's Chrome, fast-forward push to the QA branch, browser QA with the user's session, QA-prefixed test data. Blocker decision: "Corregirlo ahora". 390 px check: "instala playwright".
+- **L17 (T4 staging QA, 2026-11-29):**
+  - Preparation (read-only, web console):
+    - staging deploys `feat/vps-self-hosting`; `DATABASE_URL` → `sublime_staging` (own DB);
+    - deployed before: `5722b9f`; last migration `0027`;
+    - manual backup `20261129-2046` (192 MB, VPS + encrypted Drive copy) before the push.
+  - Deploys (fast-forward only): `09f787f`, then `b5e5784` (fixes). `0028_name_sequences` applied OK; production untouched.
+  - Data check: counts (21 designs, 71 products, 6 categories, 1 theme) and md5 of product/design name+slug identical before and after the migration; no counters or numbers before the first QA create.
+  - Browser QA at 1366×768, all PASS:
+    - designs: automatic create with a new theme ("QA Perros 01"); custom name shaped like an automatic one ("QA Perros 09", warning shown, takes number 02); rename, theme untick/tick (number, historical theme and URL kept, theme not re-linked);
+    - products: automatic create with "Nueva categoría…" ("QA Tazas 01", category created visible and last); custom with warning ("QA Tazas 07" → number 02); rename + category change (history kept); "Volver al nombre automático"; variants S/M (SKUs unchanged on rename); stock count 0 → 3; base product of a mockup kind (link kept on rename, then restored to "Sin producto base"); delete guard on a category whose products moved away (functional message);
+    - regressions: Duplicar (copy without number), CSV export (92 rows) and import preview (round trip "2 sin cambios", not applied), API v1 without key (401 unchanged), soportes, cart, checkout page (not confirmed), orders list and detail.
+  - Blocker found and fixed (pre-existing, reproduced on `5722b9f`): after any admin save, every `/producto/[slug]`, `/disenos/[slug]` and `/categorias/[id]` page answered 500 ("uncached or runtime data during prerendering", `NEXT_STATIC_GEN_BAILOUT`; cause: partialPrefetching App Shell validation with `params` awaited outside Suspense). Fix `51f8336` (`export const instant = false` on the three pages), comment `df3038b`. Repeated on staging after a product save and a soportes save: all pages 200 three times, 0 errors in the new container.
+  - Other fixes: `b5e5784` (hint for products without a number), `7dab650` (automatic-name buttons wrap on narrow screens; found at 390 px).
+  - Responsive: the Chrome window could not be resized (1366 px notebook screen), so it was checked on the local build with Playwright (scratchpad, local throwaway admin account): product/design create (long new category/theme + warning) and edit at 1366, 1024 and 390 px, no horizontal overflow after `7dab650`.
+  - Observations, not changed: the design warning uses the panel's existing `form-alert` style (pink, bold), while products use the amber warning; unknown storefront slugs answer 200 + noindex on the first visit and 404 afterwards (pre-existing).
+  - Independent final review of the fixes: PASS, no blockers (prerendered pages, SEO and unknown-slug behaviour unchanged).
+  - QA data left on staging (identifiable, drafts):
+    - theme "QA Perros" `0e41b552-5951-4040-8b62-1d3b92f612f6`;
+    - designs `1d7811ea-65ae-4e23-8f08-8d2abe30a2db` "QA Perro feliz" (QA Perros 01) and `2790fd23-e394-475c-bee3-ca0548a5bf45` "QA Perros 09" (QA Perros 02);
+    - category `qa-tazas` "QA Tazas" (cannot be deleted: numbering history);
+    - products `x3c20omlq` "QA Tazas 01" (Packs, variants S/M, stock S=3), `xfinf7ce0` "QA Tazas 02" (Packs), `xrr1mq7b5` "QA Tazas 01 (copia)";
+    - counters: design/QA Perros = 2, product/qa-tazas = 2;
+    - one cart line in the user's browser (localStorage).
