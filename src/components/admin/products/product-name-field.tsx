@@ -223,7 +223,7 @@ export function ProductNameEditField({
         hint={
           naming
             ? `Número de carga: ${naming.loadNumber}. Cambiar el nombre o la categoría no cambia el número ni la URL.`
-            : "Sin número de carga (producto anterior a los nombres automáticos)."
+            : "Sin número de carga: no se creó con numeración automática (producto anterior, copia, planilla o API)."
         }
       />
       {naming && !isAuto && (
