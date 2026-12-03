@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { AdminUnavailable } from "@/components/admin/shared";
+import { accountRequestsHref } from "@/components/admin/customers/profile-helpers";
 import { RowCheckbox, SelectableTable, SelectAllCheckbox } from "@/components/admin/selectable-table";
 import { ExportSelectedButton, SelectionBar } from "@/components/admin/selection-bar";
 import { argentinaTime } from "@/components/orders/order-view";
@@ -13,6 +14,8 @@ import { formatPrice } from "@/lib/format";
 import { adminAvailable, getCurrentAdmin } from "@/server/admin/session";
 import { REQUEST_STATUSES, requestNumber, type RequestStatus } from "@/server/custom-requests/repository";
 import { getCustomRequestRepository } from "@/server/custom-requests/session";
+import { accountRequests } from "@/server/customers/account-records";
+import { getCustomerAdminRepository } from "@/server/customers/session";
 
 export const metadata: Metadata = {
   title: "Encargos · Administración",
@@ -26,8 +29,13 @@ async function Requests({ searchParams }: { searchParams: PageProps<"/admin/enca
   const query = await searchParams;
   const status = REQUEST_STATUSES.find((value) => value === query.estado) as RequestStatus | undefined;
   const repo = getCustomRequestRepository();
-  const [requests, counts] = await Promise.all([repo.list({ status, limit: 200 }), repo.countByStatus()]);
+  // ?cliente= narrows the list to one account (customer_id); an unknown value lists nothing.
+  const clientId = Array.isArray(query.cliente) ? query.cliente[0] : query.cliente;
+  const scoped = clientId === undefined ? null : await accountRequests({ customers: getCustomerAdminRepository(), requests: repo }, clientId, status);
+  const [requests, counts] = scoped ? [scoped.requests, scoped.counts] : await Promise.all([repo.list({ status, limit: 200 }), repo.countByStatus()]);
   const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
+  const tabHref = (value?: RequestStatus) =>
+    clientId !== undefined ? accountRequestsHref(clientId, value) : value ? `/admin/encargos?estado=${value}` : "/admin/encargos";
 
   return (
     <div className="account account--wide">
@@ -36,8 +44,22 @@ async function Requests({ searchParams }: { searchParams: PageProps<"/admin/enca
         <h2 id="encargos-title" className="visually-hidden">
           Encargos personalizados
         </h2>
+        {scoped && (
+          <p className="panel panel--muted">
+            {scoped.account ? (
+              <>
+                Encargos de la cuenta de{" "}
+                <Link href={`/admin/clientes/${encodeURIComponent(scoped.account.authUserId)}`}>{scoped.account.name || scoped.account.email}</Link>. Los
+                enviados sin iniciar sesión no están incluidos, aunque usen el mismo email.
+              </>
+            ) : (
+              "No encontramos esa cuenta."
+            )}{" "}
+            <Link href="/admin/encargos">Ver todos los encargos</Link>
+          </p>
+        )}
         <nav className="admin-tabs" aria-label="Filtrar por estado">
-          <Link href="/admin/encargos" aria-current={!status ? "page" : undefined} className={total ? undefined : "is-empty"}>
+          <Link href={tabHref()} aria-current={!status ? "page" : undefined} className={total ? undefined : "is-empty"}>
             <span className="admin-tabs__label">Todos</span>
             <span className="visually-hidden">, </span>
             <span className="admin-tabs__count">{total}</span>
@@ -45,7 +67,7 @@ async function Requests({ searchParams }: { searchParams: PageProps<"/admin/enca
           {REQUEST_STATUSES.map((value) => (
             <Link
               key={value}
-              href={`/admin/encargos?estado=${value}`}
+              href={tabHref(value)}
               aria-current={status === value ? "page" : undefined}
               className={counts[value] ? undefined : "is-empty"}
             >

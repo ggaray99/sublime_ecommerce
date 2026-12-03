@@ -12,7 +12,7 @@ import type { CustomerActivityEvent, GuestOrderMatch, GuestRequestMatch } from "
 import type { Address } from "@/server/customers/repository";
 import { orderNumber, orderTotalMinor, type Order, type OrderStatus } from "@/server/orders/repository";
 import { DELIVERY_STATE, orderDeliveryState, orderPaymentState, PAYMENT_STATE } from "@/server/orders/status-view";
-import { activityTimelineEntries, argentinaDate, contactDiffers, phoneHref, requestStatusTone, reviewCountText } from "./profile-helpers";
+import { accountOrdersHref, accountRequestsHref, activityTimelineEntries, argentinaDate, contactDiffers, phoneHref, requestKindLabel, requestStatusTone, reviewCountText } from "./profile-helpers";
 import styles from "./profile.module.css";
 
 const price = (minor: number) => formatPrice(minor / 100);
@@ -84,8 +84,13 @@ const ORDER_COLUMNS: DataTableColumn<Order>[] = [
   { key: "total", header: "Total", cell: (order) => price(orderTotalMinor(order)), align: "end", nowrap: true },
 ];
 
-/** The account's orders, newest first; the full list lives in Pedidos. */
-export function CustomerOrdersCard({ orders, total, email }: { orders: Order[]; total: number; email: string }) {
+/** Rows of the account's orders, each linking to its detail. */
+export function CustomerOrdersTable({ orders }: { orders: Order[] }) {
+  return <DataTable caption="Pedidos de la cuenta" captionHidden columns={ORDER_COLUMNS} rows={orders} rowKey={(order) => order.id} rowHref={(order) => `/admin/pedidos/${order.id}`} />;
+}
+
+/** The account's newest orders; "view all" lists every one by customer_id. */
+export function CustomerOrdersCard({ orders, total, authUserId }: { orders: Order[]; total: number; authUserId: string }) {
   const more = total > orders.length;
   return (
     <Card
@@ -93,11 +98,17 @@ export function CustomerOrdersCard({ orders, total, email }: { orders: Order[]; 
       id="pedidos"
       title="Pedidos"
       padding={orders.length ? "none" : "md"}
-      actions={orders.length ? <Link className={styles.cardLink} href={`/admin/pedidos?q=${encodeURIComponent(email)}`}>Ver todos en Pedidos</Link> : undefined}
+      actions={
+        orders.length ? (
+          <Link className={styles.cardLink} href={accountOrdersHref(authUserId)}>
+            Ver todos los pedidos de la cuenta
+          </Link>
+        ) : undefined
+      }
     >
       {orders.length ? (
         <>
-          <DataTable caption="Pedidos de la cuenta" captionHidden columns={ORDER_COLUMNS} rows={orders} rowKey={(order) => order.id} rowHref={(order) => `/admin/pedidos/${order.id}`} />
+          <CustomerOrdersTable orders={orders} />
           {more && <p className={styles.tableNote}>Se muestran los {orders.length} más recientes de {total}.</p>}
         </>
       ) : (
@@ -110,10 +121,21 @@ export function CustomerOrdersCard({ orders, total, email }: { orders: Order[]; 
 }
 
 /** Encargos owned by the account (customer_id), with the contact that was typed in each one. */
-export function CustomerRequestsCard({ requests, accountEmail, total }: { requests: CustomRequest[]; accountEmail: string; total: number }) {
+export function CustomerRequestsCard({ requests, accountEmail, total, authUserId }: { requests: CustomRequest[]; accountEmail: string; total: number; authUserId: string }) {
   const anyDiffers = requests.some((request) => contactDiffers(request.contactEmail, accountEmail));
   return (
-    <Card section id="encargos" title="Encargos">
+    <Card
+      section
+      id="encargos"
+      title="Encargos"
+      actions={
+        requests.length ? (
+          <Link className={styles.cardLink} href={accountRequestsHref(authUserId)}>
+            Ver todos los encargos de la cuenta
+          </Link>
+        ) : undefined
+      }
+    >
       {requests.length ? (
         <>
           {anyDiffers && (
@@ -132,9 +154,15 @@ export function CustomerRequestsCard({ requests, accountEmail, total }: { reques
                     </Link>
                     <Badge tone={requestStatusTone(request.status)}>{requestLabel(request.status)}</Badge>
                     {differs && <Badge tone="warning">Contacto distinto</Badge>}
+                    {request.quoteMinor !== null && (
+                      <span className={styles.amount}>
+                        <VisuallyHidden>Presupuesto: </VisuallyHidden>
+                        {price(request.quoteMinor)}
+                      </span>
+                    )}
                   </div>
                   <p className={detail.text}>
-                    {request.productType} · {request.quantity} {request.quantity === 1 ? "unidad" : "unidades"}
+                    {requestKindLabel(request.kind)} · {request.productType} · {request.quantity} {request.quantity === 1 ? "unidad" : "unidades"}
                   </p>
                   <p className={detail.meta}>
                     <ArgentinaTime date={request.createdAt} /> · Contacto: {request.contactName} · {request.contactEmail}
@@ -181,7 +209,7 @@ export function CustomerActivityCard({ events }: { events: CustomerActivityEvent
 }
 
 /** Guest records typed with the account email: shown apart, never linked, merged or counted. */
-export function CustomerGuestMatchesCard({ orders, requests }: { orders: GuestOrderMatch[]; requests: GuestRequestMatch[] }) {
+export function CustomerGuestMatchesCard({ orders, requests, email }: { orders: GuestOrderMatch[]; requests: GuestRequestMatch[]; email: string }) {
   if (!orders.length && !requests.length) return null;
   return (
     <Card section id="mismo-email" title="Con el mismo email, sin cuenta">
@@ -222,6 +250,14 @@ export function CustomerGuestMatchesCard({ orders, requests }: { orders: GuestOr
           </li>
         ))}
       </ul>
+      {orders.length > 0 && (
+        <p className={detail.meta}>
+          <Link className={styles.textLink} href={`/admin/pedidos?q=${encodeURIComponent(email)}`}>
+            Buscar el email en Pedidos
+          </Link>{" "}
+          (muestra también los de la cuenta).
+        </p>
+      )}
     </Card>
   );
 }

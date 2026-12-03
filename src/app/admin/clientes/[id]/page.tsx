@@ -11,6 +11,7 @@ import {
   CustomerOrdersCard,
   CustomerRequestsCard,
 } from "@/components/admin/customers/profile-cards";
+import { CustomerNotesCard } from "@/components/admin/customers/notes-card";
 import { argentinaDate } from "@/components/admin/customers/profile-helpers";
 import styles from "@/components/admin/orders/detail.module.css";
 import { AdminUnavailable } from "@/components/admin/shared";
@@ -18,7 +19,7 @@ import { Badge, Breadcrumbs, PageHeader, Skeleton, SkeletonBlock, SkeletonText, 
 import { adminAvailable, getCurrentAdmin } from "@/server/admin/session";
 import { getCustomRequestRepository } from "@/server/custom-requests/session";
 import { customerActivity, guestMatches, reviewOrderCount } from "@/server/customers/profile";
-import { getCustomerAdminRepository, getCustomerRepository } from "@/server/customers/session";
+import { getCustomerAdminRepository, getCustomerNotesRepository, getCustomerRepository } from "@/server/customers/session";
 import { getSql } from "@/server/db/client";
 import { getOrderRepository } from "@/server/orders/session";
 
@@ -46,13 +47,14 @@ async function CustomerProfile({ params }: Pick<Props, "params">) {
 
   const sql = getSql();
   const customerId = customer.customerId;
-  const [addresses, orders, requests, activity, reviewCount, guests] = await Promise.all([
+  const [addresses, orders, requests, activity, reviewCount, guests, notes] = await Promise.all([
     customerId ? getCustomerRepository().listAddresses(customerId) : [],
     customerId ? getOrderRepository().listOrders({ customerId, limit: LIST_LIMIT }) : [],
     customerId ? getCustomRequestRepository().list({ customerId, limit: LIST_LIMIT }) : [],
     customerId ? customerActivity(sql, customerId, ACTIVITY_LIMIT) : [],
     customerId ? reviewOrderCount(sql, customerId) : 0,
     guestMatches(sql, customer.email, GUEST_LIMIT),
+    getCustomerNotesRepository().list(customer.authUserId),
   ]);
   const name = customer.name || customer.email;
 
@@ -76,14 +78,15 @@ async function CustomerProfile({ params }: Pick<Props, "params">) {
       <div className={styles.layout}>
         <div className={styles.main}>
           <CustomerMetricsCard customer={customer} reviewCount={reviewCount} />
-          <CustomerOrdersCard orders={orders} total={customer.orderCount} email={customer.email} />
-          <CustomerRequestsCard requests={requests} accountEmail={customer.email} total={customer.requestCount} />
+          <CustomerOrdersCard orders={orders} total={customer.orderCount} authUserId={customer.authUserId} />
+          <CustomerRequestsCard requests={requests} accountEmail={customer.email} total={customer.requestCount} authUserId={customer.authUserId} />
           <CustomerActivityCard events={activity} />
-          <CustomerGuestMatchesCard orders={guests.orders} requests={guests.requests} />
+          <CustomerGuestMatchesCard orders={guests.orders} requests={guests.requests} email={customer.email} />
         </div>
 
         <div className={styles.side}>
           <CustomerContactCard customer={customer} />
+          <CustomerNotesCard authUserId={customer.authUserId} notes={notes} />
           <CustomerAddressesCard addresses={addresses} />
         </div>
       </div>

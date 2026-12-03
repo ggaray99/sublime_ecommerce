@@ -1,4 +1,4 @@
-import type { RequestStatus } from "../../../server/custom-requests/repository.ts";
+import type { RequestKind, RequestStatus } from "../../../server/custom-requests/repository.ts";
 import type { CustomerActivityEvent } from "../../../server/customers/profile.ts";
 import type { StateTone } from "../../../server/orders/status-view.ts";
 import { actorLabel, argentinaDateTime, eventTone } from "../orders/detail-helpers.ts";
@@ -40,6 +40,25 @@ const REQUEST_TONE: Record<RequestStatus, StateTone> = {
 
 /** Badge tone of an encargo status; unknown values are neutral. */
 export const requestStatusTone = (status: string): StateTone => REQUEST_TONE[status as RequestStatus] ?? "neutral";
+
+const REQUEST_KIND: Record<RequestKind, string> = {
+  free: "Encargo por formulario",
+  sticker: "Custom Lab · Stickers",
+  tshirt: "Custom Lab · Remeras",
+};
+
+/** Where an encargo came from: one of the Custom Lab designers or the classic form. */
+export const requestKindLabel = (kind: RequestKind): string => REQUEST_KIND[kind];
+
+/** Every order of the account (customer_id). */
+export const accountOrdersHref = (authUserId: string): string => `/admin/clientes/${encodeURIComponent(authUserId)}/pedidos`;
+
+/** The Encargos list narrowed to the account (customer_id), optionally by status. */
+export function accountRequestsHref(authUserId: string, status?: RequestStatus): string {
+  const params = new URLSearchParams({ cliente: authUserId });
+  if (status) params.set("estado", status);
+  return `/admin/encargos?${params}`;
+}
 
 const ACTORS: Record<string, string> = { cliente: "Cliente" };
 

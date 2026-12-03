@@ -128,6 +128,7 @@ function describe(entry: AuditEntry): string {
     "design.update": "Diseño actualizado",
     "design.image": "Imagen del diseño actualizada",
     "design.status": `Diseño ${DESIGN_STATUS_LABELS[changes.after as DesignStatus]?.toLowerCase() ?? changes.after}`,
+    "order.anomaly_resolved": `Anomalía de pago resuelta${changes.note ? ` (${changes.note})` : ""}`,
     "design.delete": "Diseño eliminado",
     "design.theme_create": "Temática creada",
     "design.theme_update": `Temática renombrada: «${changes.before}» → «${changes.after}»`,
@@ -135,6 +136,8 @@ function describe(entry: AuditEntry): string {
     "design.theme_restore": "Temática reactivada",
     "design.theme_order": "Temática reordenada",
     "design.theme_delete": "Temática eliminada",
+    "customer.note_add": "Nota interna agregada",
+    "customer.note_delete": "Nota interna eliminada",
     "design.base": changes.productId ? "Producto base vinculado" : "Producto base desvinculado",
     "design.template": "Imagen de soporte actualizada",
     "design.template_reset": "Imagen de soporte restablecida a la original",
@@ -172,6 +175,7 @@ export const AUDIT_AREAS = {
   home: "Portada",
   promotion: "Promociones",
   design: "Diseños",
+  customer: "Clientes",
   settings: "Ajustes",
   integration: "Integraciones",
   admin: "Accesos",
@@ -187,7 +191,7 @@ function subject(entry: AuditEntry): string {
   if (entry.entity === "home") return "Portada";
   if (entry.entity === "settings") return "Ajustes";
   if (entry.entity === "design" && isMockupKind(entry.entityId)) return `Base de ${MOCKUP_KIND_LABELS[entry.entityId]}`;
-  if (entry.entity === "point" || entry.entity === "shipping" || entry.entity === "promotion" || entry.entity === "design") {
+  if (entry.entity === "point" || entry.entity === "shipping" || entry.entity === "promotion" || entry.entity === "design" || entry.entity === "customer") {
     return typeof name === "string" ? name : AUDIT_AREAS[entry.entity];
   }
   return entry.entityId;

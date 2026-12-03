@@ -117,3 +117,20 @@ The audit lists all eleven with their evidence.
 - **Times in Actividad** are UTC, while orders and customers use Argentina time. This predates the redesign.
 - **The "Ver todos en Pedidos" link** searches by the account's email. It can also return guest orders with that email.
 - **Not included** from the order rules: encargo events in Actividad, and the Inicio dashboard's "Actividad reciente".
+
+## Launch readiness (2026-12-03): notes and account history
+
+Spec: `odd/tasks/launch-readiness.md`, S2. This section supersedes the "Customer editing" and "Ver todos en Pedidos" points above.
+
+- **Internal notes** (migration `0030_customer_notes.sql`):
+  - Added and deleted from the profile ("Notas internas"), up to 2000 characters, with author and Argentina time.
+  - Staff only (`requireAdmin` in each server action). Nothing in the store or Mi cuenta reads them.
+  - They hang from the account (`auth_users`), so an account without Mi cuenta can have them.
+  - Each change writes `audit_logs` (new entity `customer`, actions `customer.note_add` and `customer.note_delete`) in the same statement. The note text is not copied there. Actividad has a "Clientes" area that links to the profile.
+- **Encargos on the profile** show their origin (Custom Lab · Stickers, Custom Lab · Remeras or Encargo por formulario), status and quoted amount when there is one.
+- **View all, by account (`customer_id`):**
+  - Orders: `/admin/clientes/[id]/pedidos` lists every order of the account.
+  - Encargos: `/admin/encargos?cliente=<account id>` (combines with `estado`). An unknown account lists nothing.
+- **Guest records with the same email** stay in their own card, never linked or counted. Searching the email in Pedidos is offered separately and says it mixes both.
+- **Purchase count and total paid** are calculated as before.
+- **Pending:** browser QA of these screens; a `cliente` filter inside Pedidos itself.

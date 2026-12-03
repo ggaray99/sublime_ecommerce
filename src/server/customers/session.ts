@@ -3,6 +3,7 @@ import { isAuthEnabled } from "../auth/config.ts";
 import { getSessionUser } from "../auth/server.ts";
 import { getSql, hasDatabase } from "../db/client.ts";
 import { createCustomerAdminRepository, type CustomerAdminRepository } from "./admin.ts";
+import { createCustomerNotesRepository, type CustomerNotesRepository } from "./notes.ts";
 import { createCustomerRepository, type Customer, type CustomerRepository } from "./repository.ts";
 
 /** Customer accounts need both Better Auth and the database (staging today). */
@@ -27,4 +28,9 @@ export const getCurrentCustomer = cache(async function getCurrentCustomer(): Pro
 
 export function getCustomerAdminRepository(): CustomerAdminRepository {
   return createCustomerAdminRepository(getSql());
+}
+
+/** Staff-only notes: use it from the admin panel alone. */
+export function getCustomerNotesRepository(): CustomerNotesRepository {
+  return createCustomerNotesRepository(getSql());
 }

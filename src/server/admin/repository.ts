@@ -58,7 +58,7 @@ export type AuditEntry = {
   href?: string;
 };
 
-export type AuditEntity = "product" | "order" | "inventory" | "admin" | "category" | "integration" | "shipping" | "point" | "home" | "settings" | "promotion" | "design";
+export type AuditEntity = "product" | "order" | "inventory" | "admin" | "category" | "integration" | "shipping" | "point" | "home" | "settings" | "promotion" | "design" | "customer";
 const AUDIT_ENTITY_ID = /^[a-z0-9-]{1,40}$/;
 
 /**
@@ -815,6 +815,7 @@ export function createAdminRepository(sql: QueryFn) {
         changes: row.changes,
         createdAt: new Date(row.created_at),
         ...(row.order_id ? { href: `/admin/pedidos/${row.order_id}` } : {}),
+        ...(row.entity === "customer" ? { href: `/admin/clientes/${encodeURIComponent(row.entity_id)}` } : {}),
       }));
     },
   };

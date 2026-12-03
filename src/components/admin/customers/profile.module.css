@@ -123,3 +123,10 @@
   font-style: normal;
   overflow-wrap: anywhere;
 }
+
+/* Internal notes keep the line breaks that were typed. */
+.note {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
