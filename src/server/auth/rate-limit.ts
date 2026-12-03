@@ -14,9 +14,12 @@ const hashed = (key: string) => createHash("sha256").update(key).digest("base64u
 
 export function createRateLimiter(sql: QueryFn): RateLimiter {
   return {
-    /** Counts one attempt against every rule; false when any of them is over its maximum. */
+    /**
+     * Counts one attempt against the rules in order and stops at the first one over
+     * its maximum: a refused attempt never spends the broader limits that follow, so
+     * one address hammering an account cannot lock its owner out.
+     */
     async allow(rules) {
-      let allowed = true;
       for (const rule of rules) {
         const [row] = (await sql.query(
           `INSERT INTO auth_rate_limits (key) VALUES ($1)
@@ -26,9 +29,9 @@ export function createRateLimiter(sql: QueryFn): RateLimiter {
            RETURNING count`,
           [hashed(rule.key), rule.windowSeconds],
         )) as { count: number }[];
-        if (row.count > rule.max) allowed = false;
+        if (row.count > rule.max) return false;
       }
-      return allowed;
+      return true;
     },
   };
 }

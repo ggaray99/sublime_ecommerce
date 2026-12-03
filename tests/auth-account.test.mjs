@@ -86,6 +86,13 @@ describe("accounts (Better Auth over PGlite)", () => {
   const newEmail = () => `persona${++counter}@example.com`;
   const signUp = (email) => auth.api.signUpEmail({ body: { name: "Ana", email, password: PASSWORD }, headers: headers() });
   const signIn = async (email, password = PASSWORD, ip) => auth.api.signInEmail({ body: { email, password }, headers: headers(ip), asResponse: true });
+  it("does not let one address lock an account out for everyone else", async () => {
+    const email = newEmail();
+    await signUp(email);
+    for (let attempt = 0; attempt < 31; attempt++) await signIn(email, "clave-equivocada-1", "198.51.100.66").catch(() => {});
+    const owner = await signIn(email, PASSWORD, "198.51.100.2");
+    assert.equal(owner.status, 200);
+  });
   const cookieOf = (response) => response.headers.getSetCookie().map((value) => value.split(";")[0]).join("; ");
   const session = (cookie) => auth.api.getSession({ headers: headers(undefined, cookie), query: { disableCookieCache: true } });
   const tokenIn = (message) => /[?&]token=([^\s&"<]+)/.exec(message.text)[1];
