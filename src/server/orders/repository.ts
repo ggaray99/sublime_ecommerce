@@ -232,6 +232,9 @@ const TOTAL_SQL = "(subtotal_minor - discount_minor + coalesce(shipping_minor, 0
  * Pago outside the checkout, the first such second charge or other amount is
  * that same money. Refunds never exceed it.
  */
+/** An anomaly (alias a) about the very payment that had moved the order: that money is already in its total. */
+const OWN_PAYMENT = `EXISTS (SELECT 1 FROM order_events own WHERE own.order_id = orders.id AND own.actor = 'mercadopago'
+           AND own.to_status IN ('paid', 'needs_review') AND strpos(own.note, 'Mercado Pago, pago ' || a.external_id || '.') > 0)`;
 const SAME_MONEY = `EXISTS (SELECT 1 FROM order_events mp WHERE mp.order_id = orders.id AND mp.to_status IN ('paid', 'needs_review')
            AND strpos(mp.note, 'Medio: Mercado Pago (fuera del checkout).') > 0)`;
 const PAID_SQL = `(
@@ -241,10 +244,12 @@ const PAID_SQL = `(
   + coalesce((SELECT sum(extra.amount_minor) FROM (
       SELECT DISTINCT ON (a.external_id) a.amount_minor FROM payment_anomalies a
       WHERE a.order_id = orders.id AND a.currency = 'ARS' AND a.kind IN ('double_charge', 'paid_cancelled', 'amount_mismatch')
+        AND NOT ${OWN_PAYMENT}
       ORDER BY a.external_id, a.id) AS extra), 0)
   - CASE WHEN ${SAME_MONEY} THEN coalesce((
       SELECT a.amount_minor FROM payment_anomalies a
-      WHERE a.order_id = orders.id AND a.currency = 'ARS' AND a.kind IN ('double_charge', 'amount_mismatch')
+      WHERE a.order_id = orders.id AND a.currency = 'ARS' AND a.kind IN ('double_charge', 'paid_cancelled', 'amount_mismatch')
+        AND NOT ${OWN_PAYMENT}
       ORDER BY a.id LIMIT 1), 0) ELSE 0 END
 )::bigint`;
 

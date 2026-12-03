@@ -39,7 +39,7 @@ export type OrderTimelineEntry = {
 };
 
 /** History rows that keep the status: what happened instead of a status name. */
-const EVENT_KIND: Record<Exclude<OrderEventKind, "status">, { label: string; tone: StateTone }> = {
+export const EVENT_KIND: Record<Exclude<OrderEventKind, "status">, { label: string; tone: StateTone }> = {
   preparing: { label: "En preparación", tone: "info" },
   ready_for_pickup: { label: "Listo para retirar", tone: "info" },
   tracking_updated: { label: "Seguimiento corregido", tone: "neutral" },

@@ -12,6 +12,8 @@ export type CustomerActivityEvent = {
   recordId: string;
   number: number;
   toStatus: string;
+  /** order_events.kind: "status" for a change of state, otherwise a step that keeps it. */
+  step: string;
   actor: string;
   note: string;
   /** Delivery method of an order event; null for encargos. */
@@ -24,6 +26,7 @@ type ActivityRow = {
   record_id: string;
   number: number | string;
   to_status: string;
+  step: string;
   actor: string;
   note: string;
   method: "shipping" | "pickup" | null;
@@ -36,11 +39,11 @@ const clampLimit = (limit: number, max: number) => Math.min(Math.max(Math.trunc(
 export async function customerActivity(sql: QueryFn, customerId: string, limit = 15): Promise<CustomerActivityEvent[]> {
   const rows = (await sql.query(
     `SELECT * FROM (
-       SELECT 'order' AS kind, o.id::text AS record_id, o.number, e.to_status, e.actor, e.note, o.delivery->>'method' AS method, e.created_at, e.id AS event_id
+       SELECT 'order' AS kind, o.id::text AS record_id, o.number, e.to_status, e.kind AS step, e.actor, e.note, o.delivery->>'method' AS method, e.created_at, e.id AS event_id
        FROM order_events e JOIN orders o ON o.id = e.order_id
        WHERE o.customer_id = $1::uuid
        UNION ALL
-       SELECT 'request', r.id::text, r.number, e.to_status, e.actor, e.note, NULL, e.created_at, e.id
+       SELECT 'request', r.id::text, r.number, e.to_status, 'status', e.actor, e.note, NULL, e.created_at, e.id
        FROM custom_request_events e JOIN custom_requests r ON r.id = e.request_id
        WHERE r.customer_id = $1::uuid
      ) activity
@@ -53,6 +56,7 @@ export async function customerActivity(sql: QueryFn, customerId: string, limit =
     recordId: row.record_id,
     number: Number(row.number),
     toStatus: row.to_status,
+    step: row.step,
     actor: row.actor,
     note: row.note,
     method: row.method,

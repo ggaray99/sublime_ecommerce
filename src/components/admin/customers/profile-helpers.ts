@@ -1,7 +1,7 @@
 import type { RequestKind, RequestStatus } from "../../../server/custom-requests/repository.ts";
 import type { CustomerActivityEvent } from "../../../server/customers/profile.ts";
 import type { StateTone } from "../../../server/orders/status-view.ts";
-import { actorLabel, argentinaDateTime, eventTone } from "../orders/detail-helpers.ts";
+import { EVENT_KIND, actorLabel, argentinaDateTime, eventTone } from "../orders/detail-helpers.ts";
 
 /*
  * Pure rules of the admin customer profile page (tested in
@@ -81,15 +81,16 @@ export function activityTimelineEntries(
 ): ActivityEntry[] {
   return events.map((event, index) => {
     const order = event.kind === "order";
+    const step = order && event.step !== "status" ? EVENT_KIND[event.step as keyof typeof EVENT_KIND] : undefined;
     return {
       id: `${event.kind}-${event.recordId}-${index}`,
       code: order ? `SUB-${event.number}` : `ENC-${event.number}`,
-      label: (order ? labels.order : labels.request)[event.toStatus] ?? event.toStatus,
+      label: step?.label ?? (order ? labels.order : labels.request)[event.toStatus] ?? event.toStatus,
       href: order ? `/admin/pedidos/${event.recordId}` : `/admin/encargos/${event.recordId}`,
       actor: ACTORS[event.actor] ?? actorLabel(event.actor),
       note: event.note,
       time: event.createdAt,
-      tone: order ? eventTone(event.toStatus, event.method ?? "pickup") : requestStatusTone(event.toStatus),
+      tone: step?.tone ?? (order ? eventTone(event.toStatus, event.method ?? "pickup") : requestStatusTone(event.toStatus)),
     };
   });
 }

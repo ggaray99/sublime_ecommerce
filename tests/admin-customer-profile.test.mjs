@@ -166,6 +166,14 @@ describe("customer profile queries (PGlite)", () => {
     );
   });
 
+  it("names a step that keeps the status instead of repeating the status", () => {
+    const [entry] = activityTimelineEntries(
+      [{ kind: "order", recordId: "a", number: 1, toStatus: "paid", step: "preparing", actor: "owner@example.com", note: "", method: "pickup", createdAt: new Date() }],
+      { order: { paid: "Pago confirmado" }, request: {} },
+    );
+    assert.equal(entry.label, "En preparación");
+  });
+
   it("finds guest orders and encargos with the same email (any case), never the account's own", async () => {
     const guestOrder = await order(null, "ANA@Example.com", "pending_payment", "2026-11-07T10:00:00Z");
     const guestRequest = await request(null, "ana@EXAMPLE.com", "2026-11-08T10:00:00Z", "quoted");

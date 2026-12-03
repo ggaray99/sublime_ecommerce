@@ -95,6 +95,31 @@ describe("order lifecycle (PGlite)", () => {
   const run = (payment) => reconcilePayment({ getOrder: async () => payment, orders, payments }, payment.id);
   const anomalyKinds = async (id) => (await db.query("SELECT kind FROM payment_anomalies WHERE order_id = $1 ORDER BY id", [id])).rows.map((row) => row.kind);
 
+  describe("money received is counted once", () => {
+    it("does not count twice the late payment of an order cancelled under review", async () => {
+      const order = await place();
+      await expire(order.id);
+      await db.exec("UPDATE inventory SET on_hand = 0, reserved = 0 FROM product_variants v WHERE v.id = inventory.variant_id AND v.sku = 'SUB-P08'");
+      const payment = mpPayment(order.id);
+      assert.equal(await run(payment), "needs_review");
+      await orders.cancelOrder(ADMIN, order.id, "Sin stock");
+      await run(payment);
+      assert.deepEqual(await anomalyKinds(order.id), ["paid_without_stock", "paid_cancelled"]);
+      assert.equal((await orders.getOrder(order.id)).paidMinor, 1000000);
+      await assert.rejects(refund(order.id, 2000000));
+      await run(mpPayment(order.id));
+      assert.equal((await orders.getOrder(order.id)).paidMinor, 2000000, "another payment is new money");
+    });
+
+    it("counts once a manual Mercado Pago confirmation whose notice arrives after the cancel", async () => {
+      const order = await place();
+      await runOrderManualMercadoPago(order.id);
+      await orders.cancelPaidOrder(ADMIN, order.id, { reason: "Arrepentimiento", restock: false, goodsBack: false });
+      await run(mpPayment(order.id));
+      assert.equal((await orders.getOrder(order.id)).paidMinor, 1000000);
+    });
+  });
+
   describe("preparing and ready for pickup", () => {
     it("marks a paid order as preparing once, keeping its status and stock", async () => {
       const order = await paid();
