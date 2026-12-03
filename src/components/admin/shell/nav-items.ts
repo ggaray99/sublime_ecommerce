@@ -76,6 +76,7 @@ const GROUPS: NavGroup[] = [
     links: [
       // Owners only: /admin/integraciones answers 404 to editors.
       { href: "/admin/integraciones", label: "Integraciones (API)", icon: "plug", roles: ["owner"] },
+      { href: "/admin/emails", label: "Emails", icon: "clipboard" },
       { href: "/admin/ajustes", label: "Ajustes", icon: "gear" },
       { href: "/admin/actividad", label: "Actividad", icon: "clock" },
     ],

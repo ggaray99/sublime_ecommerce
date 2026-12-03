@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { getSql, hasDatabase } from "@/server/db/client";
+import { runScheduledEmails } from "@/server/email/cron";
 import { createOutboxRepository, processOutbox, webhookDeliver } from "@/server/notifications/outbox";
 import { runScheduledExpiry } from "@/server/inventory/scheduled-expiry";
 import { enqueueLowStock } from "@/server/notifications/stock-alerts";
@@ -21,7 +22,7 @@ function authorized(request: Request): boolean {
   return given.length === expected.length && timingSafeEqual(Buffer.from(given), Buffer.from(expected));
 }
 
-/** Releases expired reservations and delivers pending notifications (called every minute by the VPS cron). */
+/** Releases expired reservations, delivers pending notifications and sends due emails (called every minute by the VPS cron). */
 export async function POST(request: Request) {
   if (!hasDatabase() || !authorized(request)) return notFound();
   // Expired reservations first, so the stock below and in the store is current
@@ -35,7 +36,9 @@ export async function POST(request: Request) {
   const url = process.env.NOTIFY_WEBHOOK_URL;
   const result = await processOutbox(repo, url ? webhookDeliver(url) : null);
   const payments = await checkPendingPayments();
-  return Response.json({ ...result, expiry, lowStock, payments, counts: await repo.counts() }, { headers: { "Cache-Control": "no-store" } });
+  // Last, so what this run expired or confirmed is emailed at once (docs/emails.md).
+  const email = await runScheduledEmails();
+  return Response.json({ ...result, expiry, lowStock, payments, email, counts: await repo.counts() }, { headers: { "Cache-Control": "no-store" } });
 }
 
 /** Mercado Pago checkouts whose notice was lost: same cron. Never breaks the outbox run. */

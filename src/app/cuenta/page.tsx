@@ -4,11 +4,16 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { AddressForm, ProfileForm } from "@/components/account/forms";
+import { MarketingForm, ResendVerificationForm } from "@/components/account/security-forms";
 import { AccountsUnavailable } from "@/components/account/unavailable";
 import { PageIntro } from "@/components/page-intro";
 import { argentinaTime, orderStatusLabel } from "@/components/orders/order-view";
 import { formatPrice } from "@/lib/format";
 import { getCurrentAdmin } from "@/server/admin/session";
+import { isEmailVerified } from "@/server/auth/status";
+import { getSql } from "@/server/db/client";
+import { emailDeliveryEnabled } from "@/server/email/session";
+import { getMarketingRepository } from "@/server/marketing/session";
 import { orderNumber, orderTotalMinor } from "@/server/orders/repository";
 import { getOrderRepository, ordersAvailable } from "@/server/orders/session";
 import { requestStatusLabel } from "@/components/requests/request-view";
@@ -29,11 +34,13 @@ async function AccountContent() {
   await connection();
   const customer = await getCurrentCustomer();
   if (!customer) redirect("/cuenta/ingresar");
-  const [addresses, admin, orders, requests] = await Promise.all([
+  const [addresses, admin, orders, requests, verified, consent] = await Promise.all([
     getCustomerRepository().listAddresses(customer.id),
     getCurrentAdmin(),
     ordersAvailable() ? getOrderRepository().listOrders({ customerId: customer.id, limit: 20 }) : Promise.resolve([]),
     customRequestsAvailable() ? getCustomRequestRepository().list({ customerId: customer.id, limit: 20 }) : Promise.resolve([]),
+    isEmailVerified(getSql(), customer.authUserId),
+    getMarketingRepository().getConsent(customer.authUserId),
   ]);
 
   return (
@@ -54,6 +61,29 @@ async function AccountContent() {
           </p>
         )}
         <ProfileForm fullName={customer.fullName} phone={customer.phone} />
+      </section>
+
+      <section className="account__section" aria-labelledby="seguridad-title">
+        <h2 id="seguridad-title">Seguridad</h2>
+        {verified ? (
+          <p className="muted">Tu email está confirmado.</p>
+        ) : emailDeliveryEnabled() ? (
+          <>
+            <p className="muted">Todavía no confirmaste tu email. Podés seguir usando tu cuenta igual.</p>
+            <ResendVerificationForm />
+          </>
+        ) : (
+          <p className="muted">La confirmación de email todavía no está disponible en este sitio.</p>
+        )}
+        <p>
+          <Link href="/cuenta/contrasena">Cambiar mi contraseña</Link>
+        </p>
+      </section>
+
+      <section className="account__section" aria-labelledby="novedades-title">
+        <h2 id="novedades-title">Novedades por email</h2>
+        <p className="muted">Ofertas y diseños nuevos. Los avisos de tus pedidos y encargos no dependen de esta opción.</p>
+        <MarketingForm key={String(consent.granted)} granted={consent.granted} />
       </section>
 
       <section className="account__section" aria-labelledby="pedidos-title">

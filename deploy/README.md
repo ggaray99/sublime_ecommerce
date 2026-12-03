@@ -11,7 +11,7 @@ VPS de Hostinger (KVM 2, Ubuntu 24.04, `72.60.149.168`). Comparte el servidor co
 | Base | Contenedor `sublime-postgres-1`, una base por entorno, puerto `127.0.0.1:5433` (no sale a internet) |
 | Respaldos | `/srv/sublime/backups` (14 días) + copia cifrada en Google Drive, carpeta `sublime-backups` (60 días). Todos los días a las 03:30 UTC |
 | Encargos en Drive | Cada encargo nuevo se copia a Google Drive (`Sublime Encargos/ENC-… - Cliente - Tipo`) con `detalle.txt` y sus archivos por tipo. Cron cada 2 minutos (`deploy/drive-sync.py`, log `/var/log/sublime-drive.log`). Sin cifrar, para abrirlos directo. Ya copiados: `/srv/sublime/.drive-synced` |
-| Avisos | Cada minuto (`deploy/outbox.sh`, log `/srv/sublime/outbox.log`): libera las reservas de stock vencidas (resultado en `expiry`) y procesa la cola de avisos. Canal opcional: `NOTIFY_WEBHOOK_URL` en `staging.env` / `production.env`. El mismo cron consulta a Mercado Pago los pagos cuyo aviso no llegó. Atiende a staging y a la tienda (si su contenedor está corriendo) |
+| Avisos | Cada minuto (`deploy/outbox.sh`, log `/srv/sublime/outbox.log`): libera las reservas de stock vencidas (resultado en `expiry`) y procesa la cola de avisos. Canal opcional: `NOTIFY_WEBHOOK_URL` en `staging.env` / `production.env`. El mismo cron arma y envía los emails (resultado en `email`; ver abajo). El mismo cron consulta a Mercado Pago los pagos cuyo aviso no llegó. Atiende a staging y a la tienda (si su contenedor está corriendo) |
 | Despliegue | Automático: el VPS revisa GitHub cada minuto y despliega la rama de `deploy.conf`. Log: `/srv/sublime/auto-deploy.log` |
 
 ## Estructura de `/srv/sublime`
@@ -70,6 +70,15 @@ Se despliega **a mano**, nunca sola: el despliegue automático solo toca staging
 En mantenimiento (`src/proxy.ts`), todas las páginas públicas muestran `/mantenimiento` con `X-Robots-Tag: noindex` y `robots.txt` bloquea todo. Siguen abiertos `/admin`, `/cuenta` (para iniciar sesión), `/api/auth`, `/api/admin`, `/api/internal` y `/media`.
 
 La base `sublime_prod` arranca vacía: sin los datos de prueba de staging. El catálogo, las reglas de envío y los puntos de venta reales se cargan desde el panel.
+
+### Emails
+
+Sin configuración no se envía nada: los avisos quedan en espera en **Admin → Emails** (vencen solos a las 48 horas). Para activarlos (guía completa, con SPF, DKIM y DMARC, en `docs/emails.md`):
+
+1. Verificar el dominio de envío en el proveedor y cargar sus registros DNS.
+2. En `staging.env`: `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, `EMAIL_FROM`, `EMAIL_REPLY_TO` y `EMAIL_ALLOWLIST` (fuera de producción solo reciben esas direcciones).
+3. En `production.env`: lo mismo sin lista, más `SUBLIME_EMAIL_IN_PRODUCTION=enabled`.
+4. Reiniciar el contenedor y revisar en `/srv/sublime/outbox.log` que `email.mode` diga `resend`.
 
 ### Lanzamiento en buscadores (SEO)
 

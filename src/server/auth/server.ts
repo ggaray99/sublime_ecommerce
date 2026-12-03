@@ -1,50 +1,34 @@
 import { betterAuth } from "better-auth";
 import { nextCookies } from "better-auth/next-js";
 import { headers } from "next/headers";
+import { after } from "next/server";
 import { cache } from "react";
-import { getPool } from "../db/client.ts";
+import { getPool, getSql } from "../db/client.ts";
+import { createAccountEmails } from "../email/account.ts";
+import { getEmailService } from "../email/session.ts";
 import { isAuthEnabled } from "./config.ts";
+import { buildAuthOptions } from "./options.ts";
+import { createRateLimiter } from "./rate-limit.ts";
 
-/** Maps Better Auth's models to the snake_case tables of db/migrations/0011_auth.sql. */
-const TIMESTAMPS = { createdAt: "created_at", updatedAt: "updated_at" } as const;
+/** Email goes out after the response, so a slow send never delays (or reveals) anything. */
+function afterResponse(task: Promise<unknown>) {
+  try {
+    after(task);
+  } catch {
+    // Outside a request there is nothing to wait for.
+  }
+}
 
 function createAuth() {
   return betterAuth({
-    database: getPool(),
-    secret: process.env.BETTER_AUTH_SECRET,
-    // Public URL of this deployment (https://sublime.consulte.app); cookies and redirects use it.
-    baseURL: process.env.BETTER_AUTH_URL,
-    emailAndPassword: { enabled: true, minPasswordLength: 8, maxPasswordLength: 128, autoSignIn: true },
-    user: {
-      modelName: "auth_users",
-      fields: { emailVerified: "email_verified", ...TIMESTAMPS },
-    },
-    session: {
-      // The signed session is also kept in a cookie for 5 minutes, so most page
-      // views skip the session lookup. Signing out clears it at once; a session
-      // revoked elsewhere stays usable up to those 5 minutes.
-      cookieCache: { enabled: true, maxAge: 5 * 60 },
-      modelName: "auth_sessions",
-      fields: { userId: "user_id", expiresAt: "expires_at", ipAddress: "ip_address", userAgent: "user_agent", ...TIMESTAMPS },
-    },
-    account: {
-      modelName: "auth_accounts",
-      fields: {
-        userId: "user_id",
-        accountId: "account_id",
-        providerId: "provider_id",
-        accessToken: "access_token",
-        refreshToken: "refresh_token",
-        idToken: "id_token",
-        accessTokenExpiresAt: "access_token_expires_at",
-        refreshTokenExpiresAt: "refresh_token_expires_at",
-        ...TIMESTAMPS,
-      },
-    },
-    verification: {
-      modelName: "auth_verifications",
-      fields: { expiresAt: "expires_at", ...TIMESTAMPS },
-    },
+    ...buildAuthOptions({
+      database: getPool(),
+      secret: process.env.BETTER_AUTH_SECRET,
+      baseURL: process.env.BETTER_AUTH_URL,
+      emails: createAccountEmails(getEmailService()),
+      limiter: createRateLimiter(getSql()),
+      background: afterResponse,
+    }),
     // Lets Server Actions set and clear the session cookie. Must be the last plugin.
     plugins: [nextCookies()],
   });

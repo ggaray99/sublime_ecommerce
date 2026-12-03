@@ -23,7 +23,7 @@ export function PrivateLink({ url }: { url: string }) {
       <div className="field">
         <label htmlFor={id}>Enlace privado del cliente</label>
         <p className="field__hint" id={`${id}-hint`}>
-          Todavía no se envían emails: mandáselo vos. Quien tenga el enlace puede ver el encargo y responder el presupuesto.
+          El cliente lo recibe por email solo cuando el envío está configurado (ver Emails). Quien tenga el enlace puede ver el encargo y responder el presupuesto.
         </p>
         <input id={id} ref={input} value={url} readOnly onFocus={(event) => event.target.select()} aria-describedby={`${id}-hint`} />
       </div>

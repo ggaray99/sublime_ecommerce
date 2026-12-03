@@ -72,6 +72,7 @@ describe("side menu links", () => {
       "/admin/envios",
       "/admin/puntos",
       "/admin/integraciones",
+      "/admin/emails",
       "/admin/ajustes",
       "/admin/actividad",
     ]);

@@ -22,7 +22,7 @@ type FieldProps = {
   hint?: string;
 };
 
-function Field({ name, label, state, type = "text", autoComplete, defaultValue, required = false, hint }: FieldProps) {
+export function Field({ name, label, state, type = "text", autoComplete, defaultValue, required = false, hint }: FieldProps) {
   const id = useId();
   const error = state.fields?.[name];
   const describedBy = [hint ? `${id}-hint` : "", error ? `${id}-error` : ""].filter(Boolean).join(" ") || undefined;
@@ -58,7 +58,7 @@ function Field({ name, label, state, type = "text", autoComplete, defaultValue, 
   );
 }
 
-function Status({ state }: { state: FormState }) {
+export function Status({ state }: { state: FormState }) {
   if (state.error) {
     return (
       <p className="form-alert" role="alert">
@@ -74,6 +74,17 @@ function Status({ state }: { state: FormState }) {
     );
   }
   return null;
+}
+
+/** Opt-in for news and offers: never checked by default, and never needed for order notices. */
+export function MarketingConsent({ defaultChecked }: { defaultChecked: boolean }) {
+  const id = useId();
+  return (
+    <div className="field field--check">
+      <input id={id} name="marketing" type="checkbox" defaultChecked={defaultChecked} />
+      <label htmlFor={id}>Quiero recibir novedades y ofertas de Sublime por email. Puedo darme de baja cuando quiera.</label>
+    </div>
+  );
 }
 
 export function AuthForm({ mode }: { mode: "signin" | "signup" }) {
@@ -102,13 +113,14 @@ export function AuthForm({ mode }: { mode: "signin" | "signup" }) {
         hint={mode === "signup" ? "Mínimo 8 caracteres." : undefined}
         required
       />
+      {mode === "signup" && <MarketingConsent defaultChecked={state.values?.marketing === "on"} />}
       <button type="submit" className="btn btn--acid btn--lg" disabled={pending}>
         {pending ? "Procesando…" : mode === "signin" ? "Ingresar" : "Crear cuenta"}
       </button>
       <p className="fine-print">
         {mode === "signin" ? (
           <>
-            ¿No tenés cuenta? <Link href="/cuenta/registro">Registrate</Link>.
+            ¿No tenés cuenta? <Link href="/cuenta/registro">Registrate</Link>. <Link href="/recuperar">¿Olvidaste tu contraseña?</Link>
           </>
         ) : (
           <>
