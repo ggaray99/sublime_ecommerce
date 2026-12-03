@@ -279,7 +279,7 @@ export function QuoteForm({ live = false, uploads = false, references = [] }: { 
         </button>
         <p className="fine-print">
           {live
-            ? "* Campos obligatorios. Te respondemos con un presupuesto por email."
+            ? "* Campos obligatorios. Al enviar vas a ver la página privada de tu encargo, donde publicamos el presupuesto."
             : "* Campos obligatorios. Este formulario es una simulación local: no envía ni almacena datos."}
         </p>
       </div>

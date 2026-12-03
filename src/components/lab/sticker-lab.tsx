@@ -320,7 +320,7 @@ export function StickerLab({ pricing }: { pricing: LabPricing }) {
             {pending ? "Armando tus planchas…" : "Pedir presupuesto"}
           </button>
           <p className="fine-print">
-            Te respondemos con el presupuesto por email. Al enviar confirmás que tenés derecho a usar las imágenes que subiste.
+            Publicamos el presupuesto en la página privada de tu encargo: guardá el enlace. Al enviar confirmás que tenés derecho a usar las imágenes que subiste.
           </p>
         </form>
       </section>

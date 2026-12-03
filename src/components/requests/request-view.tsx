@@ -1,19 +1,34 @@
 import { argentinaTime } from "@/components/orders/order-view";
-import { formatPrice } from "@/lib/format";
-import { requestNumber, type CustomRequestDetail, type RequestStatus } from "@/server/custom-requests/repository";
+import { eventActorLabel, type Audience } from "@/server/custom-requests/history";
+import { formatMinor } from "@/server/custom-requests/money";
+import {
+  depositDueMinor,
+  PAYABLE_STATUSES,
+  PAYMENT_KIND_LABEL,
+  paymentMethodLabel,
+  pendingMinor,
+  requestNumber,
+  requestStage,
+  type CustomRequestDetail,
+  type RequestStage,
+} from "@/server/custom-requests/repository";
 
-export const requestStatusLabel: Record<RequestStatus, string> = {
+export const requestStatusLabel: Record<RequestStage, string> = {
   received: "Recibido",
   quoted: "Presupuestado",
   accepted: "Aceptado",
   declined: "Rechazado",
   in_production: "En producción",
+  ready: "Terminado",
   delivered: "Entregado",
   cancelled: "Cancelado",
 };
 
 const kb = (bytes: number) => (bytes > 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`);
-const dateAr = (iso: string) => iso.split("-").reverse().join("/");
+export const dateAr = (iso: string) => iso.split("-").reverse().join("/");
+
+/** Badge class: a finished request shares the "in production" color. */
+const badgeClass = (stage: RequestStage) => `badge request-status request-status--${stage === "ready" ? "in_production" : stage}`;
 
 /** Request details shared by the customer page and the admin. `fileHref` builds the protected download link. */
 const FILE_LABEL = { reference: "Archivo", original: "Original", preview: "Vista previa", production: "Archivo para el plotter" } as const;
@@ -28,6 +43,7 @@ export function RequestSummary({
   /** Admin view: also lists the production files (plotter PSDs). */
   production?: boolean;
 }) {
+  const stage = requestStage(request);
   const previews = request.files.filter((file) => file.role === "preview");
   const listed = request.files.filter((file) => file.role === "reference" || file.role === "original" || (production && file.role === "production"));
   return (
@@ -40,7 +56,7 @@ export function RequestSummary({
         <div>
           <dt>Estado</dt>
           <dd>
-            <span className={`badge request-status request-status--${request.status}`}>{requestStatusLabel[request.status]}</span>
+            <span className={badgeClass(stage)}>{requestStatusLabel[stage]}</span>
           </dd>
         </div>
         <div>
@@ -79,13 +95,19 @@ export function RequestSummary({
             <span className="muted">({kb(file.sizeBytes)})</span>
           </p>
         ))}
+        {production && !request.files.length && <p className="muted">Sin archivos adjuntos.</p>}
       </div>
       {request.quoteMinor !== null && (
         <div className="request-quote">
           <h3 className="account__subtitle">Presupuesto</h3>
-          <p className="request-quote__amount">{formatPrice(request.quoteMinor / 100)}</p>
+          <p className="request-quote__amount">{formatMinor(request.quoteMinor)}</p>
           <ul className="muted">
-            {request.depositMinor !== null && <li>Seña sugerida: {formatPrice(request.depositMinor / 100)} (se coordina al aceptar)</li>}
+            {request.depositMinor !== null && (
+              <li>
+                Seña: {formatMinor(request.depositMinor)} (necesaria para empezar a producir) · Saldo:{" "}
+                {formatMinor(request.quoteMinor - request.depositMinor)}
+              </li>
+            )}
             {request.quoteEtaDays !== null && <li>Producción: {request.quoteEtaDays} días hábiles desde la aprobación</li>}
             {request.quoteValidUntil && <li>Válido hasta el {dateAr(request.quoteValidUntil)}</li>}
           </ul>
@@ -96,17 +118,77 @@ export function RequestSummary({
   );
 }
 
-export function RequestHistory({ request }: { request: CustomRequestDetail }) {
+/** Whether there is money to show: an accepted quote, or payments already written down. */
+export const hasPaymentInfo = (request: CustomRequestDetail) => request.payments.length > 0 || PAYABLE_STATUSES.includes(request.status);
+
+/** Quoted total, paid and pending, with every payment. References, internal notes and staff names are for admins only. */
+export function RequestBalance({ request, audience }: { request: CustomRequestDetail; audience: Audience }) {
+  const cancelled = request.status === "cancelled";
+  const due = request.status === "accepted" ? depositDueMinor(request) : 0;
+  return (
+    <>
+      <dl className="order-facts">
+        <div>
+          <dt>Total</dt>
+          <dd>{formatMinor(request.quoteMinor ?? 0)}</dd>
+        </div>
+        <div>
+          <dt>Pagado</dt>
+          <dd>{formatMinor(request.paidMinor)}</dd>
+        </div>
+        {!cancelled && (
+          <div>
+            <dt>Saldo pendiente</dt>
+            <dd>{formatMinor(pendingMinor(request))}</dd>
+          </div>
+        )}
+        {due > 0 && (
+          <div>
+            <dt>Seña pendiente</dt>
+            <dd>{formatMinor(due)}</dd>
+          </div>
+        )}
+      </dl>
+      {request.payments.length ? (
+        <ul className="audit-list">
+          {request.payments.map((payment) => (
+            <li key={payment.id}>
+              <p>
+                <strong>{PAYMENT_KIND_LABEL[payment.kind]}</strong> · {formatMinor(payment.amountMinor)} · {paymentMethodLabel(payment.method)}
+              </p>
+              {audience === "admin" && (payment.reference || payment.note) && (
+                <p className="request-idea">
+                  {payment.reference && `Referencia: ${payment.reference}`}
+                  {payment.reference && payment.note && "\n"}
+                  {payment.note}
+                </p>
+              )}
+              <p className="muted">
+                {argentinaTime(payment.createdAt)}
+                {audience === "admin" && ` · ${payment.recordedBy}`}
+              </p>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted">Todavía no hay pagos registrados.</p>
+      )}
+    </>
+  );
+}
+
+/** Status changes and payments. The audience decides how people are named; the default never names staff. */
+export function RequestHistory({ request, audience = "customer" }: { request: CustomRequestDetail; audience?: Audience }) {
   return (
     <ol className="audit-list">
       {request.events.map((event, index) => (
         <li key={index}>
           <p>
-            <strong>{requestStatusLabel[event.toStatus as RequestStatus] ?? event.toStatus}</strong>
+            <strong>{requestStatusLabel[event.toStatus as RequestStage] ?? event.toStatus}</strong>
             {event.note && ` · ${event.note}`}
           </p>
           <p className="muted">
-            {event.actor} · {argentinaTime(event.createdAt)}
+            {eventActorLabel(event.actor, audience)} · {argentinaTime(event.createdAt)}
           </p>
         </li>
       ))}

@@ -3,7 +3,8 @@
 import { useActionState } from "react";
 import { decideQuoteAction, type DecisionState } from "@/app/encargo/[id]/actions";
 
-export function QuoteDecision({ requestId, token }: { requestId: string; token: string }) {
+/** `version`: the quote on screen; if it changed meanwhile, the answer is rejected. */
+export function QuoteDecision({ requestId, token, version }: { requestId: string; token: string; version: number }) {
   const [state, action, pending] = useActionState<DecisionState, FormData>(decideQuoteAction, {});
   if (state.ok) {
     return (
@@ -21,6 +22,7 @@ export function QuoteDecision({ requestId, token }: { requestId: string; token: 
       )}
       <input type="hidden" name="requestId" value={requestId} />
       <input type="hidden" name="t" value={token} />
+      <input type="hidden" name="quoteVersion" value={version} />
       <div className="field">
         <label htmlFor="decision-note">Comentario (opcional)</label>
         <textarea id="decision-note" name="note" rows={3} maxLength={500} />

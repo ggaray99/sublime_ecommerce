@@ -1,6 +1,7 @@
 import { quoteProductTypes, validateQuote, type QuoteErrors } from "../../lib/quote.ts";
 import { parsePesos } from "../admin/validation.ts";
-import { argentinaToday, type NewCustomRequest, type QuoteResponse } from "./repository.ts";
+import { MANUAL_PAYMENT_METHODS, REFERENCE_MAX } from "../orders/manual-payment-fields.ts";
+import { argentinaToday, PAYMENT_KINDS, type NewCustomRequest, type NewRequestPayment, type QuoteResponse } from "./repository.ts";
 
 type Data = Record<string, unknown>;
 const text = (data: Data, key: string) => (typeof data[key] === "string" ? (data[key] as string).trim() : "");
@@ -43,7 +44,7 @@ export function parseRequestForm(data: Data): { ok: true; value: RequestForm } |
   };
 }
 
-/** The quote an admin sends: amount, optional deposit (informative), message, validity and lead time. */
+/** The quote an admin sends: amount, optional deposit (needed to start production), message, validity and lead time. */
 export function parseQuoteResponse(data: Data, today = argentinaToday()): { ok: true; value: QuoteResponse } | { ok: false; errors: Record<string, string> } {
   const errors: Record<string, string> = {};
   const quoteMinor = parsePesos(text(data, "amount"));
@@ -68,4 +69,25 @@ export function parseQuoteResponse(data: Data, today = argentinaToday()): { ok: 
   return Object.keys(errors).length
     ? { ok: false, errors }
     : { ok: true, value: { quoteMinor: quoteMinor as number, depositMinor, message, validUntil, etaDays } };
+}
+
+export const PAYMENT_NOTE_MAX = 500;
+
+/** A deposit or balance payment an admin writes down. */
+export function parsePaymentForm(data: Data): { ok: true; value: NewRequestPayment } | { ok: false; errors: Record<string, string> } {
+  const errors: Record<string, string> = {};
+  const kind = PAYMENT_KINDS.find((value) => value === text(data, "kind"));
+  if (!kind) errors.kind = "Elegí si es seña o saldo.";
+  const amountMinor = parsePesos(text(data, "amount"));
+  if (amountMinor === null || amountMinor <= 0 || amountMinor > 1_000_000_000) errors.amount = "Indicá el importe en pesos (ej.: 15.000).";
+  const method = MANUAL_PAYMENT_METHODS.find((option) => option.value === text(data, "paymentMethod"))?.value;
+  if (!method) errors.paymentMethod = "Elegí cómo se pagó.";
+  const reference = text(data, "reference");
+  if (reference.length > REFERENCE_MAX) errors.reference = `Hasta ${REFERENCE_MAX} caracteres.`;
+  const note = text(data, "note").replace(/\r\n/g, "\n");
+  if (note.length > PAYMENT_NOTE_MAX) errors.note = `Hasta ${PAYMENT_NOTE_MAX} caracteres.`;
+  const idempotencyKey = text(data, "idempotencyKey");
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(idempotencyKey)) errors.form = "Recargá la página e intentá de nuevo.";
+  if (Object.keys(errors).length || !kind || !method || amountMinor === null) return { ok: false, errors };
+  return { ok: true, value: { kind, amountMinor, method, reference, note, idempotencyKey } };
 }

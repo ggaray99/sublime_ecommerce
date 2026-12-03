@@ -1,9 +1,30 @@
 import { randomBytes } from "node:crypto";
 import { newestFirst } from "../db/list-filter.ts";
 import type { QueryFn } from "../customers/repository.ts";
+import { MANUAL_PAYMENT_METHODS } from "../orders/manual-payment-fields.ts";
+import { formatMinor } from "./money.ts";
 
 export const REQUEST_STATUSES = ["received", "quoted", "accepted", "declined", "in_production", "delivered", "cancelled"] as const;
 export type RequestStatus = (typeof REQUEST_STATUSES)[number];
+
+/**
+ * What a request looks like to people: its status, plus "ready" for one still
+ * in_production whose work is finished (finished_at) and waits to be handed over.
+ */
+export const REQUEST_STAGES = ["received", "quoted", "accepted", "declined", "in_production", "ready", "delivered", "cancelled"] as const;
+export type RequestStage = (typeof REQUEST_STAGES)[number];
+
+export const requestStage = (request: { status: RequestStatus; finishedAt: Date | null }): RequestStage =>
+  request.status === "in_production" && request.finishedAt ? "ready" : request.status;
+
+export const PAYMENT_KINDS = ["deposit", "balance"] as const;
+export type PaymentKind = (typeof PAYMENT_KINDS)[number];
+export const PAYMENT_KIND_LABEL: Record<PaymentKind, string> = { deposit: "Seña", balance: "Saldo" };
+export type PaymentMethod = (typeof MANUAL_PAYMENT_METHODS)[number]["value"];
+export const paymentMethodLabel = (method: string) => MANUAL_PAYMENT_METHODS.find((option) => option.value === method)?.label ?? method;
+
+/** Statuses with an accepted quote, where money can be written down. */
+export const PAYABLE_STATUSES: readonly RequestStatus[] = ["accepted", "in_production", "delivered"];
 
 /** Requests per email per hour (anti-spam for the public form). */
 export const MAX_REQUESTS_PER_HOUR = 5;
@@ -11,6 +32,30 @@ export const MAX_REQUESTS_PER_HOUR = 5;
 export type FileRole = "reference" | "original" | "preview" | "production";
 export type RequestFile = { id: string; originalName: string; contentType: string; sizeBytes: number; pathname: string; role: FileRole };
 export type RequestEvent = { fromStatus: string | null; toStatus: string; actor: string; note: string; createdAt: Date };
+
+export type QuoteVersion = {
+  version: number;
+  quoteMinor: number;
+  depositMinor: number | null;
+  message: string;
+  validUntil: string | null;
+  etaDays: number | null;
+  createdBy: string;
+  createdAt: Date;
+};
+
+export type NewRequestPayment = {
+  kind: PaymentKind;
+  amountMinor: number;
+  method: PaymentMethod;
+  reference: string;
+  /** Staff only. */
+  note: string;
+  /** One per form: repeating it never records the money twice. */
+  idempotencyKey: string;
+};
+
+export type RequestPayment = NewRequestPayment & { id: string; quoteVersion: number | null; recordedBy: string; createdAt: Date };
 
 export type CustomRequest = {
   kind: RequestKind;
@@ -33,10 +78,37 @@ export type CustomRequest = {
   quoteMessage: string;
   quoteValidUntil: string | null;
   quoteEtaDays: number | null;
+  /** Version of the current quote (0 = none). */
+  quoteVersion: number;
+  acceptedQuoteVersion: number | null;
+  paidMinor: number;
+  finishedAt: Date | null;
   createdAt: Date;
 };
 
-export type CustomRequestDetail = CustomRequest & { files: RequestFile[]; events: RequestEvent[] };
+export type CustomRequestDetail = CustomRequest & { files: RequestFile[]; events: RequestEvent[]; quotes: QuoteVersion[]; payments: RequestPayment[] };
+
+/** What is still owed on the quoted total. */
+export const pendingMinor = (request: Pick<CustomRequest, "quoteMinor" | "paidMinor">) => Math.max(0, (request.quoteMinor ?? 0) - request.paidMinor);
+
+/** The part of the deposit not yet paid: production waits for it. */
+export const depositDueMinor = (request: Pick<CustomRequest, "depositMinor" | "paidMinor">) => Math.max(0, (request.depositMinor ?? 0) - request.paidMinor);
+
+export type RequestListItem = CustomRequest & {
+  /** The account that made the request (signed in), which may differ from its contact. */
+  account: { authUserId: string; name: string; email: string } | null;
+};
+
+export type RequestSearchResult = {
+  items: RequestListItem[];
+  /** Matches of every filter. */
+  total: number;
+  page: number;
+  pageSize: number;
+  pages: number;
+  /** Matches of the query and account per stage (the tabs). */
+  counts: Record<RequestStage, number>;
+};
 
 export type NewCustomRequest = {
   idempotencyKey: string;
@@ -70,10 +142,19 @@ export type NewRequestFile = {
 
 export type QuoteResponse = { quoteMinor: number; depositMinor: number | null; message: string; validUntil: string; etaDays: number | null };
 
-export class CustomRequestError extends Error {
-  readonly code: "not_found" | "invalid_transition" | "expired_quote";
+export type CustomRequestErrorCode =
+  | "not_found"
+  | "invalid_transition"
+  | "expired_quote"
+  | "stale_quote"
+  | "deposit_pending"
+  | "over_total"
+  | "payment_conflict";
 
-  constructor(code: "not_found" | "invalid_transition" | "expired_quote", message: string) {
+export class CustomRequestError extends Error {
+  readonly code: CustomRequestErrorCode;
+
+  constructor(code: CustomRequestErrorCode, message: string) {
     super(message);
     this.code = code;
   }
@@ -99,8 +180,60 @@ type RequestRow = {
   quote_message: string;
   quote_valid_until: string | Date | null;
   quote_eta_days: number | null;
+  quote_version: number;
+  accepted_quote_version: number | null;
+  paid_minor: string | number;
+  finished_at: Date | null;
   created_at: Date;
 };
+
+type QuoteRow = {
+  version: number;
+  quote_minor: string | number;
+  deposit_minor: string | number | null;
+  message: string;
+  valid_until: string | Date | null;
+  eta_days: number | null;
+  created_by: string;
+  created_at: Date;
+};
+
+type PaymentRow = {
+  id: string;
+  kind: PaymentKind;
+  amount_minor: string | number;
+  method: PaymentMethod;
+  reference: string;
+  note: string;
+  quote_version: number | null;
+  recorded_by: string;
+  idempotency_key: string;
+  created_at: Date;
+};
+
+const toQuote = (row: QuoteRow): QuoteVersion => ({
+  version: row.version,
+  quoteMinor: Number(row.quote_minor),
+  depositMinor: row.deposit_minor === null ? null : Number(row.deposit_minor),
+  message: row.message,
+  validUntil: isoDate(row.valid_until),
+  etaDays: row.eta_days,
+  createdBy: row.created_by,
+  createdAt: new Date(row.created_at),
+});
+
+const toPayment = (row: PaymentRow): RequestPayment => ({
+  id: row.id,
+  kind: row.kind,
+  amountMinor: Number(row.amount_minor),
+  method: row.method,
+  reference: row.reference,
+  note: row.note,
+  quoteVersion: row.quote_version,
+  recordedBy: row.recorded_by,
+  idempotencyKey: row.idempotency_key,
+  createdAt: new Date(row.created_at),
+});
 
 const isoDate = (value: string | Date | null) =>
   value === null ? null : typeof value === "string" ? value.slice(0, 10) : value.toISOString().slice(0, 10);
@@ -125,6 +258,10 @@ const toRequest = (row: RequestRow): CustomRequest => ({
   quoteMessage: row.quote_message,
   quoteValidUntil: isoDate(row.quote_valid_until),
   quoteEtaDays: row.quote_eta_days,
+  quoteVersion: row.quote_version,
+  acceptedQuoteVersion: row.accepted_quote_version,
+  paidMinor: Number(row.paid_minor),
+  finishedAt: row.finished_at ? new Date(row.finished_at) : null,
   createdAt: new Date(row.created_at),
 });
 
@@ -140,18 +277,38 @@ export const quoteIsOpen = (request: Pick<CustomRequest, "status" | "quoteValidU
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const CHANGED = "El encargo cambió mientras tanto. Recargá la página.";
+const WRONG_STATUS = "Esta acción no corresponde al estado actual del encargo.";
+const STALE_QUOTE = "El presupuesto cambió mientras tanto. Revisá los datos actualizados antes de continuar.";
+
+/** SQL of a request's stage, matching requestStage(). */
+const STAGE_SQL = "CASE WHEN r.status = 'in_production' AND r.finished_at IS NOT NULL THEN 'ready' ELSE r.status END";
+
+/** ILIKE pattern that takes % and _ (and the escape itself) literally. */
+const containsPattern = (text: string) => `%${text.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+
+const sameQuote = (current: CustomRequest, quote: QuoteResponse) =>
+  current.status === "quoted" &&
+  current.quoteMinor === quote.quoteMinor &&
+  current.depositMinor === quote.depositMinor &&
+  current.quoteMessage === quote.message &&
+  current.quoteValidUntil === quote.validUntil &&
+  current.quoteEtaDays === quote.etaDays;
+
 export function createCustomRequestRepository(sql: QueryFn) {
   async function get(id: string): Promise<CustomRequestDetail> {
     if (!UUID.test(id)) throw new CustomRequestError("not_found", "El encargo no existe.");
     const [row] = (await sql.query("SELECT * FROM custom_requests WHERE id = $1", [id])) as RequestRow[];
     if (!row) throw new CustomRequestError("not_found", "El encargo no existe.");
-    const [files, events] = await Promise.all([
+    const [files, events, quotes, payments] = await Promise.all([
       sql.query("SELECT id, original_name, content_type, size_bytes, pathname, role FROM custom_request_files WHERE request_id = $1 ORDER BY created_at", [id]) as Promise<
         { id: string; original_name: string; content_type: string; size_bytes: number; pathname: string; role: FileRole }[]
       >,
       sql.query("SELECT from_status, to_status, actor, note, created_at FROM custom_request_events WHERE request_id = $1 ORDER BY created_at, id", [id]) as Promise<
         { from_status: string | null; to_status: string; actor: string; note: string; created_at: Date }[]
       >,
+      sql.query("SELECT * FROM custom_request_quotes WHERE request_id = $1 ORDER BY version", [id]) as Promise<QuoteRow[]>,
+      sql.query("SELECT * FROM custom_request_payments WHERE request_id = $1 ORDER BY created_at, id", [id]) as Promise<PaymentRow[]>,
     ]);
     return {
       ...toRequest(row),
@@ -163,25 +320,59 @@ export function createCustomRequestRepository(sql: QueryFn) {
         note: event.note,
         createdAt: new Date(event.created_at),
       })),
+      quotes: quotes.map(toQuote),
+      payments: payments.map(toPayment),
     };
   }
 
-  /** Runs a status change with its history entry; fails if the request is not in an allowed status. */
-  async function transition(id: string, from: RequestStatus[], to: RequestStatus, actor: string, note: string, set = "", params: unknown[] = []) {
-    const current = await get(id);
-    if (!from.includes(current.status)) {
-      throw new CustomRequestError("invalid_transition", "Esta acción no corresponde al estado actual del encargo.");
-    }
+  /**
+   * One change of a request with its history entry and notice, in one statement.
+   * It applies only while the request is still in the status that was read.
+   * `set`, `where` and `also` (extra CTEs over `changed`) take parameters from $8.
+   * The outbox notice carries ids only, never the private token or contact data.
+   */
+  async function apply(
+    current: CustomRequest,
+    change: { to: RequestStatus; stage?: RequestStage; actor: string; note: string; notice: string; set?: string; where?: string; also?: string; params?: unknown[] },
+  ): Promise<boolean> {
     const rows = (await sql.query(
       `WITH changed AS (
-         UPDATE custom_requests SET status = $2, updated_at = now() ${set}
-         WHERE id = $1 AND status = ANY($3::text[]) RETURNING id, $5::text AS previous
+         UPDATE custom_requests SET status = $3, updated_at = now() ${change.set ?? ""}
+         WHERE id = $1 AND status = $2 ${change.where ?? ""}
+         RETURNING *
+       ),
+       ${change.also ?? ""}
+       history AS (
+         INSERT INTO custom_request_events (request_id, from_status, to_status, actor, note)
+         SELECT id, $4, $5, $6, $7 FROM changed
+       ),
+       notice AS (
+         INSERT INTO notification_outbox (kind, payload)
+         SELECT '${change.notice}', jsonb_build_object('requestId', id, 'number', number, 'quoteVersion', quote_version) FROM changed
        )
-       INSERT INTO custom_request_events (request_id, from_status, to_status, actor, note)
-       SELECT id, previous, $2, $4, $6 FROM changed RETURNING request_id`,
-      [id, to, from, actor, current.status, note, ...params],
-    )) as { request_id: string }[];
-    if (!rows.length) throw new CustomRequestError("invalid_transition", "El encargo cambió mientras tanto. Recargá la página.");
+       SELECT id FROM changed`,
+      [current.id, current.status, change.to, requestStage(current), change.stage ?? change.to, change.actor, change.note, ...(change.params ?? [])],
+    )) as { id: string }[];
+    return rows.length > 0;
+  }
+
+  /** The request, only if it is in one of these statuses. */
+  async function inStatus(id: string, from: RequestStatus[]) {
+    const current = await get(id);
+    if (!from.includes(current.status)) throw new CustomRequestError("invalid_transition", WRONG_STATUS);
+    return current;
+  }
+
+  /** A repeated payment form: true when it already recorded this same payment, an error when it recorded another. */
+  async function alreadyRecorded(id: string, payment: NewRequestPayment): Promise<boolean> {
+    const [row] = (await sql.query("SELECT * FROM custom_request_payments WHERE request_id = $1 AND idempotency_key = $2", [
+      id,
+      payment.idempotencyKey,
+    ])) as PaymentRow[];
+    if (!row) return false;
+    const saved = toPayment(row);
+    if (saved.kind === payment.kind && saved.amountMinor === payment.amountMinor && saved.method === payment.method && saved.reference === payment.reference) return true;
+    throw new CustomRequestError("payment_conflict", "Este formulario ya registró otro pago. Recargá la página y revisá los pagos antes de cargar uno nuevo.");
   }
 
   return {
@@ -209,6 +400,64 @@ export function createCustomRequestRepository(sql: QueryFn) {
       const { text, params } = newestFirst("custom_requests", filter);
       const rows = (await sql.query(text, params)) as RequestRow[];
       return rows.map(toRequest);
+    },
+
+    /** The admin list: one page of matches, newest first, and the count of each stage. */
+    async search(filter: {
+      query: string;
+      stage?: RequestStage;
+      /** One account (customers.id); null lists nothing (unknown account). */
+      customerId?: string | null;
+      page: number;
+      pageSize?: number;
+    }): Promise<RequestSearchResult> {
+      const pageSize = filter.pageSize ?? 50;
+      const where: string[] = [];
+      const params: unknown[] = [];
+      const param = (value: unknown) => {
+        params.push(value);
+        return `$${params.length}`;
+      };
+      if (filter.customerId === null) where.push("false");
+      else if (filter.customerId !== undefined) where.push(`r.customer_id = ${param(filter.customerId)}::uuid`);
+      if (filter.query) {
+        const number = /^(?:enc-?)?\s*(\d{1,15})$/i.exec(filter.query);
+        if (number) where.push(`r.number = ${param(number[1])}::bigint`);
+        else {
+          const pattern = param(containsPattern(filter.query));
+          const columns = ["r.contact_name", "r.contact_email", "r.product_type", "c.full_name", "c.email", "u.name", "u.email"];
+          where.push(`(${columns.map((column) => `${column} ILIKE ${pattern} ESCAPE '\\'`).join(" OR ")})`);
+        }
+      }
+      const from = "FROM custom_requests r LEFT JOIN customers c ON c.id = r.customer_id LEFT JOIN auth_users u ON u.id = c.auth_user_id";
+      const clause = () => (where.length ? `WHERE ${where.join(" AND ")}` : "");
+      const grouped = (await sql.query(`SELECT ${STAGE_SQL} AS stage, count(*)::int AS n ${from} ${clause()} GROUP BY 1`, [...params])) as {
+        stage: RequestStage;
+        n: number;
+      }[];
+      const counts = Object.fromEntries(REQUEST_STAGES.map((stage) => [stage, grouped.find((row) => row.stage === stage)?.n ?? 0])) as Record<RequestStage, number>;
+      const total = filter.stage ? counts[filter.stage] : Object.values(counts).reduce((sum, n) => sum + n, 0);
+      const pages = Math.max(1, Math.ceil(total / pageSize));
+      const page = Math.min(Math.max(filter.page, 1), pages);
+      if (filter.stage) where.push(`${STAGE_SQL} = ${param(filter.stage)}`);
+      const rows = (await sql.query(
+        `SELECT r.*, u.id AS account_id, COALESCE(NULLIF(c.full_name, ''), u.name) AS account_name, u.email AS account_email
+         ${from} ${clause()}
+         ORDER BY r.created_at DESC, r.number DESC
+         LIMIT $${params.length + 1}::int OFFSET $${params.length + 2}::int`,
+        [...params, pageSize, (page - 1) * pageSize],
+      )) as (RequestRow & { account_id: string | null; account_name: string | null; account_email: string | null })[];
+      return {
+        items: rows.map((row) => ({
+          ...toRequest(row),
+          account: row.account_id ? { authUserId: row.account_id, name: row.account_name ?? "", email: row.account_email ?? "" } : null,
+        })),
+        total,
+        page,
+        pageSize,
+        pages,
+        counts,
+      };
     },
 
     async countByStatus(): Promise<Record<RequestStatus, number>> {
@@ -264,44 +513,160 @@ export function createCustomRequestRepository(sql: QueryFn) {
       return toRequest(existing[0]);
     },
 
-    /** Sends (or replaces) the quote. */
-    async sendQuote(actor: string, id: string, quote: QuoteResponse) {
-      await transition(
-        id,
-        ["received", "quoted"],
-        "quoted",
+    /**
+     * Publishes (or replaces) the quote; every version is kept. Sending the same
+     * quote again changes nothing. `expectedVersion` is the version the form was
+     * loaded with, so a stale page cannot overwrite a newer quote.
+     */
+    async sendQuote(actor: string, id: string, quote: QuoteResponse, expectedVersion?: number) {
+      const current = await inStatus(id, ["received", "quoted"]);
+      if (sameQuote(current, quote)) return;
+      if (expectedVersion !== undefined && expectedVersion !== current.quoteVersion) throw new CustomRequestError("stale_quote", STALE_QUOTE);
+      const done = await apply(current, {
+        to: "quoted",
         actor,
-        quote.message || "Presupuesto enviado.",
-        ", quote_minor = $7, deposit_minor = $8, quote_message = $9, quote_valid_until = $10::date, quote_eta_days = $11",
-        [quote.quoteMinor, quote.depositMinor, quote.message, quote.validUntil, quote.etaDays],
-      );
+        note: quote.message || "Presupuesto enviado.",
+        notice: "request.quoted",
+        set: ", quote_minor = $8, deposit_minor = $9, quote_message = $10, quote_valid_until = $11::date, quote_eta_days = $12, quote_version = quote_version + 1",
+        where: "AND quote_version = $13",
+        also: `version AS (
+         INSERT INTO custom_request_quotes (request_id, version, quote_minor, deposit_minor, message, valid_until, eta_days, created_by)
+         SELECT id, quote_version, quote_minor, deposit_minor, quote_message, quote_valid_until, quote_eta_days, $6 FROM changed
+       ),`,
+        params: [quote.quoteMinor, quote.depositMinor, quote.message, quote.validUntil, quote.etaDays, current.quoteVersion],
+      });
+      // The same submit twice at once: the other one saved it.
+      if (!done && !sameQuote(await get(id), quote)) throw new CustomRequestError("invalid_transition", CHANGED);
     },
 
-    /** The customer accepts or declines an open quote. */
-    async decide(id: string, decision: "accept" | "decline", actor: string, note = "") {
+    /**
+     * Accepts or declines an open quote: by the customer, or by staff recording
+     * the answer. `version` is the quote that was on screen.
+     */
+    async decide(id: string, decision: "accept" | "decline", actor: string, version: number, note = "") {
+      const current = await inStatus(id, ["quoted"]);
+      if (version !== current.quoteVersion) throw new CustomRequestError("stale_quote", STALE_QUOTE);
+      if (!quoteIsOpen(current)) throw new CustomRequestError("expired_quote", "El presupuesto venció. Escribinos y te mandamos uno actualizado.");
+      const accept = decision === "accept";
+      const done = await apply(current, {
+        to: accept ? "accepted" : "declined",
+        actor,
+        note: note || (accept ? "El cliente aceptó el presupuesto." : "El cliente rechazó el presupuesto."),
+        notice: accept ? "request.accepted" : "request.declined",
+        set: accept ? ", accepted_quote_version = quote_version" : "",
+        where: "AND quote_version = $8 AND quote_valid_until >= $9::date",
+        params: [version, argentinaToday()],
+      });
+      if (!done) throw new CustomRequestError("stale_quote", STALE_QUOTE);
+    },
+
+    /**
+     * Writes down money received for an accepted quote. The paid total never
+     * exceeds the quoted one, and repeating a form records nothing new.
+     */
+    async recordPayment(actor: string, id: string, payment: NewRequestPayment): Promise<{ duplicate: boolean }> {
       const current = await get(id);
-      if (current.status === "quoted" && !quoteIsOpen(current)) {
-        throw new CustomRequestError("expired_quote", "El presupuesto venció. Escribinos y te mandamos uno actualizado.");
+      if (await alreadyRecorded(id, payment)) return { duplicate: true };
+      if (!PAYABLE_STATUSES.includes(current.status)) {
+        throw new CustomRequestError("invalid_transition", "Solo se registran pagos de encargos con un presupuesto aceptado.");
       }
-      await transition(
-        id,
-        ["quoted"],
-        decision === "accept" ? "accepted" : "declined",
-        actor,
-        note || (decision === "accept" ? "El cliente aceptó el presupuesto." : "El cliente rechazó el presupuesto."),
-      );
+      const overTotal = (request: CustomRequest) =>
+        new CustomRequestError("over_total", `El pago supera el saldo pendiente (${formatMinor(pendingMinor(request))}).`);
+      if (payment.amountMinor > pendingMinor(current)) throw overTotal(current);
+      const recorded = payment.kind === "deposit" ? "Seña registrada" : "Saldo registrado";
+      const note = `${recorded}: ${formatMinor(payment.amountMinor)} (${paymentMethodLabel(payment.method)}).`;
+      let rows: unknown[];
+      try {
+        // The row lock of the UPDATE re-checks the cap after a concurrent payment; a
+        // repeated key then violates the unique index and undoes the whole statement.
+        rows = await sql.query(
+          `WITH changed AS (
+             UPDATE custom_requests SET paid_minor = paid_minor + $2::bigint, updated_at = now()
+             WHERE id = $1 AND status = ANY($3::text[]) AND quote_minor IS NOT NULL AND paid_minor + $2::bigint <= quote_minor
+             RETURNING *, CASE WHEN status = 'in_production' AND finished_at IS NOT NULL THEN 'ready' ELSE status END AS stage
+           ),
+           payment AS (
+             INSERT INTO custom_request_payments (request_id, kind, amount_minor, method, reference, note, quote_version, recorded_by, idempotency_key)
+             SELECT id, $4, $2::bigint, $5, $6, $7, accepted_quote_version, $8, $9 FROM changed
+             RETURNING id
+           ),
+           history AS (
+             INSERT INTO custom_request_events (request_id, from_status, to_status, actor, note)
+             SELECT id, stage, stage, $8, $10 FROM changed
+           ),
+           notice AS (
+             INSERT INTO notification_outbox (kind, payload)
+             SELECT 'request.payment_recorded',
+                    jsonb_build_object('requestId', changed.id, 'number', changed.number, 'paymentId', payment.id, 'paymentKind', $4::text,
+                                       'amountMinor', $2::bigint, 'pendingMinor', changed.quote_minor - changed.paid_minor)
+             FROM changed, payment
+           )
+           SELECT id FROM payment`,
+          [id, payment.amountMinor, PAYABLE_STATUSES, payment.kind, payment.method, payment.reference, payment.note, actor, payment.idempotencyKey, note],
+        );
+      } catch (error) {
+        if ((error as { code?: string }).code === "23505" && (await alreadyRecorded(id, payment))) return { duplicate: true };
+        throw error;
+      }
+      if (rows.length) return { duplicate: false };
+      if (await alreadyRecorded(id, payment)) return { duplicate: true };
+      const latest = await get(id);
+      if (payment.amountMinor > pendingMinor(latest)) throw overTotal(latest);
+      throw new CustomRequestError("invalid_transition", CHANGED);
     },
 
+    /** Production starts only once the accepted quote's deposit, if any, is paid. */
     async startProduction(actor: string, id: string, note: string) {
-      await transition(id, ["accepted"], "in_production", actor, note || "En producción.");
+      const current = await inStatus(id, ["accepted"]);
+      const due = depositDueMinor(current);
+      if (due > 0) throw new CustomRequestError("deposit_pending", `Falta registrar ${formatMinor(due)} de la seña antes de pasar a producción.`);
+      const done = await apply(current, {
+        to: "in_production",
+        actor,
+        note: note || "En producción.",
+        notice: "request.production_started",
+        where: "AND (deposit_minor IS NULL OR paid_minor >= deposit_minor)",
+      });
+      if (!done) throw new CustomRequestError("invalid_transition", CHANGED);
     },
 
+    /** Production is done: waiting to be picked up or delivered. */
+    async markFinished(actor: string, id: string, note: string) {
+      const current = await inStatus(id, ["in_production"]);
+      if (current.finishedAt) throw new CustomRequestError("invalid_transition", WRONG_STATUS);
+      const done = await apply(current, {
+        to: "in_production",
+        stage: "ready",
+        actor,
+        note: note || "Terminado: listo para entregar o retirar.",
+        notice: "request.finished",
+        set: ", finished_at = now()",
+        where: "AND finished_at IS NULL",
+      });
+      if (!done) throw new CustomRequestError("invalid_transition", CHANGED);
+    },
+
+    /** Hands over a finished request. A pending balance does not block it, but the history says so. */
     async markDelivered(actor: string, id: string, note: string) {
-      await transition(id, ["in_production"], "delivered", actor, note || "Encargo entregado.");
+      const current = await inStatus(id, ["in_production"]);
+      if (!current.finishedAt) throw new CustomRequestError("invalid_transition", "Primero marcá el encargo como terminado.");
+      const pending = pendingMinor(current);
+      const done = await apply(current, {
+        to: "delivered",
+        actor,
+        note: `${note || "Encargo entregado."}${pending ? ` Saldo pendiente: ${formatMinor(pending)}.` : ""}`,
+        notice: "request.delivered",
+        where: "AND finished_at IS NOT NULL AND paid_minor = $8",
+        params: [current.paidMinor],
+      });
+      if (!done) throw new CustomRequestError("invalid_transition", CHANGED);
     },
 
+    /** Recorded payments stay: returning money is handled outside the site. */
     async cancel(actor: string, id: string, note: string) {
-      await transition(id, ["received", "quoted", "accepted", "in_production"], "cancelled", actor, note);
+      const current = await inStatus(id, ["received", "quoted", "accepted", "in_production"]);
+      const done = await apply(current, { to: "cancelled", actor, note, notice: "request.cancelled" });
+      if (!done) throw new CustomRequestError("invalid_transition", CHANGED);
     },
   };
 }

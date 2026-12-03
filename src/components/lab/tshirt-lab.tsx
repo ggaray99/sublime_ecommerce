@@ -278,7 +278,7 @@ export function TshirtLab() {
           <button type="submit" className="btn btn--acid btn--lg" disabled={pending || !design || total === 0 || (dpi !== null && dpi < 150)}>
             {pending ? "Preparando tu remera…" : "Pedir presupuesto"}
           </button>
-          <p className="fine-print">Te respondemos con el presupuesto por email. Al enviar confirmás que tenés derecho a usar la imagen que subiste.</p>
+          <p className="fine-print">Publicamos el presupuesto en la página privada de tu encargo: guardá el enlace. Al enviar confirmás que tenés derecho a usar la imagen que subiste.</p>
         </form>
       </section>
     </div>

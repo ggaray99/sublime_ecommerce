@@ -115,18 +115,19 @@ describe("custom requests on PostgreSQL (PGlite)", () => {
   });
 
   it("quote → customer accepts → production → delivered", async () => {
-    await assert.rejects(repo.decide(request.id, "accept", "cliente"), (error) => error.code === "invalid_transition", "nothing to accept yet");
+    await assert.rejects(repo.decide(request.id, "accept", "cliente", 0), (error) => error.code === "invalid_transition", "nothing to accept yet");
     await repo.sendQuote("admin@example.com", request.id, { quoteMinor: 4500000, depositMinor: 1500000, message: "Incluye diseño", validUntil: plusDays(7), etaDays: 10 });
     let detail = await repo.get(request.id);
     assert.equal(quoteIsOpen(detail), true);
     // Re-quoting is allowed before the customer answers.
     await repo.sendQuote("admin@example.com", request.id, { quoteMinor: 4200000, depositMinor: null, message: "Ajuste", validUntil: plusDays(5), etaDays: null });
-    await repo.decide(request.id, "accept", "cliente");
+    await repo.decide(request.id, "accept", "cliente", 2);
     await repo.startProduction("admin@example.com", request.id, "");
+    await repo.markFinished("admin@example.com", request.id, "");
     await repo.markDelivered("admin@example.com", request.id, "");
     detail = await repo.get(request.id);
     assert.deepEqual([detail.status, detail.quoteMinor, detail.depositMinor], ["delivered", 4200000, null]);
-    assert.deepEqual(detail.events.map((event) => event.toStatus), ["received", "quoted", "quoted", "accepted", "in_production", "delivered"]);
+    assert.deepEqual(detail.events.map((event) => event.toStatus), ["received", "quoted", "quoted", "accepted", "in_production", "ready", "delivered"]);
     await assert.rejects(repo.cancel("admin", request.id, "x"), (error) => error instanceof CustomRequestError && error.code === "invalid_transition");
   });
 
@@ -134,9 +135,9 @@ describe("custom requests on PostgreSQL (PGlite)", () => {
     const other = await repo.create({ ...parseRequestForm({ ...form, idempotencyKey: "enc-0002-abcdef" }).value, customerId: null, file: null });
     await repo.sendQuote("admin", other.id, { quoteMinor: 100000, depositMinor: null, message: "", validUntil: plusDays(1), etaDays: null });
     await db.query("UPDATE custom_requests SET quote_valid_until = current_date - 2 WHERE id = $1", [other.id]);
-    await assert.rejects(repo.decide(other.id, "accept", "cliente"), (error) => error.code === "expired_quote");
+    await assert.rejects(repo.decide(other.id, "accept", "cliente", 1), (error) => error.code === "expired_quote");
     await repo.sendQuote("admin", other.id, { quoteMinor: 100000, depositMinor: null, message: "Renovado", validUntil: plusDays(3), etaDays: null });
-    await repo.decide(other.id, "decline", "cliente", "Muy caro");
+    await repo.decide(other.id, "decline", "cliente", 2, "Muy caro");
     assert.equal((await repo.get(other.id)).status, "declined");
   });
 

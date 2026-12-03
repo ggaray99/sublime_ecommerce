@@ -5,8 +5,9 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { PageIntro } from "@/components/page-intro";
 import { QuoteDecision } from "@/components/requests/quote-decision";
-import { RequestHistory, RequestSummary } from "@/components/requests/request-view";
-import { quoteIsOpen, requestNumber, type CustomRequestDetail } from "@/server/custom-requests/repository";
+import { hasPaymentInfo, RequestBalance, RequestHistory, RequestSummary } from "@/components/requests/request-view";
+import { formatMinor } from "@/server/custom-requests/money";
+import { depositDueMinor, quoteIsOpen, requestNumber, requestStage, type CustomRequestDetail } from "@/server/custom-requests/repository";
 import { customRequestsAvailable, getCustomRequestRepository } from "@/server/custom-requests/session";
 import { getCurrentCustomer } from "@/server/customers/session";
 import { whatsappLink } from "@/server/settings/contact";
@@ -46,14 +47,24 @@ async function RequestPage({ params, searchParams }: Pick<Props, "params" | "sea
         <h2 id="encargo-title">{query.nuevo ? `¡Recibimos tu encargo ${requestNumber(request)}!` : `Encargo ${requestNumber(request)}`}</h2>
         {request.status === "received" && (
           <p className="panel panel--muted" role="status">
-            Lo revisamos y te respondemos con un presupuesto a {request.contactEmail}. También lo vas a ver en esta página.
+            Lo revisamos y publicamos el presupuesto en esta página: guardá el enlace para volver a verlo.
+          </p>
+        )}
+        {request.status === "accepted" && depositDueMinor(request) > 0 && (
+          <p className="panel panel--muted" role="status">
+            Para empezar a producir falta la seña de {formatMinor(depositDueMinor(request))}. Coordinamos el pago con vos.
+          </p>
+        )}
+        {requestStage(request) === "ready" && (
+          <p className="panel panel--muted" role="status">
+            ¡Tu encargo está terminado! Coordinamos la entrega o el retiro.
           </p>
         )}
         <RequestSummary request={request} fileHref={(fileId) => `/api/encargos/${request.id}/archivos/${fileId}${access}`} />
         {quoteIsOpen(request) && (
           <>
             <h3 className="account__subtitle">¿Seguimos?</h3>
-            <QuoteDecision requestId={request.id} token={token} />
+            <QuoteDecision requestId={request.id} token={token} version={request.quoteVersion} />
           </>
         )}
         {request.status === "quoted" && !quoteIsOpen(request) && (
@@ -71,9 +82,16 @@ async function RequestPage({ params, searchParams }: Pick<Props, "params" | "sea
           </Link>
         </div>
       </section>
+      {hasPaymentInfo(request) && (
+        <section className="account__section" aria-labelledby="encargo-pagos">
+          <h2 id="encargo-pagos">Pagos</h2>
+          <RequestBalance request={request} audience="customer" />
+          {request.status === "cancelled" && <p className="muted">El encargo se canceló: consultanos por la devolución de lo pagado.</p>}
+        </section>
+      )}
       <section className="account__section" aria-labelledby="encargo-historial">
         <h2 id="encargo-historial">Historial</h2>
-        <RequestHistory request={request} />
+        <RequestHistory request={request} audience="customer" />
       </section>
     </div>
   );
