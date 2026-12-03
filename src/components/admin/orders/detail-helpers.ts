@@ -1,4 +1,4 @@
-import type { Delivery, Order, OrderEvent, OrderEventKind, OrderItem, OrderStatus } from "../../../server/orders/repository.ts";
+import type { Delivery, Order, OrderDetail, OrderEvent, OrderEventKind, OrderItem, OrderStatus } from "../../../server/orders/repository.ts";
 import { DELIVERY_STATE, orderDeliveryState, orderPaymentState, PAYMENT_STATE, type PaymentState, type StateTone } from "../../../server/orders/status-view.ts";
 
 /*
@@ -121,6 +121,21 @@ export const PAYMENT_EXPLANATION: Record<PaymentState, string> = {
   cancelled: "El pedido está cancelado: no se espera ningún pago.",
 };
 
+/** The payment badge of one order: a conversion partly covered by its request's payments says so. */
+export function paymentBadge(order: Pick<OrderDetail, "status" | "customRequestId" | "paidMinor">): { label: string; tone: StateTone } {
+  if (order.customRequestId && order.status === "pending_payment" && order.paidMinor > 0) return { label: "Pago parcial", tone: "warning" };
+  return PAYMENT_STATE[orderPaymentState(order.status)];
+}
+
+/** PAYMENT_EXPLANATION, except for an order converted from a request: no reservation, and its money lives there. */
+export function paymentExplanation(order: Pick<Order, "status" | "customRequestId">): string {
+  const state = orderPaymentState(order.status);
+  if (!order.customRequestId || state === "cancelled") return PAYMENT_EXPLANATION[state];
+  return state === "pending"
+    ? "Los pagos se registran en el encargo y el pedido queda pagado cuando cubren el total. No reserva stock ni vence."
+    : "Los pagos registrados en el encargo cubren el total. El pedido no usa stock.";
+}
+
 /** Options of a line, as the order summary shows them: design lines ("Design · Kind") list them apart; named combos do not. */
 export function lineOptionsText(item: Pick<OrderItem, "name" | "designId" | "options">): string | null {
   const entries = Object.entries(item.options);
@@ -174,7 +189,7 @@ export function manualPaymentCopy(status: OrderStatus, code: string): { label: s
 export function orderActionsFor(
   status: OrderStatus,
   method: DeliveryMethod,
-  progress: Partial<Pick<Order, "preparingAt" | "readyAt" | "cancelledFrom" | "restockedAt">> = {},
+  progress: Partial<Pick<Order, "preparingAt" | "readyAt" | "cancelledFrom" | "restockedAt" | "customRequestId">> = {},
 ): OrderActionOption[] {
   switch (status) {
     case "pending_payment":
@@ -191,6 +206,8 @@ export function orderActionsFor(
     case "fulfilled":
       return method === "shipping" ? [TRACKING] : [];
     case "cancelled":
+      // An order from a request never held stock.
+      if (progress.customRequestId) return [];
       return (progress.cancelledFrom === "paid" || progress.cancelledFrom === "shipped") && !progress.restockedAt ? [RESTOCK] : [];
   }
 }

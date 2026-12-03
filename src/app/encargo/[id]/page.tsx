@@ -10,6 +10,7 @@ import { formatMinor } from "@/server/custom-requests/money";
 import { depositDueMinor, quoteIsOpen, requestNumber, requestStage, type CustomRequestDetail } from "@/server/custom-requests/repository";
 import { customRequestsAvailable, getCustomRequestRepository } from "@/server/custom-requests/session";
 import { getCurrentCustomer } from "@/server/customers/session";
+import { orderNumber } from "@/server/orders/repository";
 import { whatsappLink } from "@/server/settings/contact";
 import { getContactSettings } from "@/server/settings/session";
 
@@ -58,6 +59,13 @@ async function RequestPage({ params, searchParams }: Pick<Props, "params" | "sea
         {requestStage(request) === "ready" && (
           <p className="panel panel--muted" role="status">
             ¡Tu encargo está terminado! Coordinamos la entrega o el retiro.
+          </p>
+        )}
+        {request.order && (
+          <p className="panel panel--muted" role="status">
+            Tu encargo ya es el pedido{" "}
+            <Link href={`/pedido/${request.order.id}?t=${encodeURIComponent(request.order.accessToken)}`}>{orderNumber(request.order)}</Link>: la entrega se sigue desde
+            ahí.{request.order.refundedMinor > 0 && ` Registramos un reembolso de ${formatMinor(request.order.refundedMinor)}.`}
           </p>
         )}
         <RequestSummary request={request} fileHref={(fileId) => `/api/encargos/${request.id}/archivos/${fileId}${access}`} />

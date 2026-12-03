@@ -3,11 +3,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { PaymentForm, QuoteResponseForm, RequestActions } from "@/components/admin/request-forms";
+import { ConvertForm, PaymentForm, QuoteResponseForm, RequestActions } from "@/components/admin/request-forms";
 import { RequestOwner } from "@/components/admin/requests/owner-card";
 import { PrivateLink } from "@/components/admin/requests/private-link";
 import { QuoteVersions } from "@/components/admin/requests/quote-versions";
 import { AdminUnavailable, priceInput } from "@/components/admin/shared";
+import { orderStatusLabel } from "@/components/orders/order-view";
 import { PageIntro } from "@/components/page-intro";
 import { hasPaymentInfo, RequestBalance, RequestHistory, RequestSummary } from "@/components/requests/request-view";
 import { site } from "@/data/site";
@@ -16,6 +17,7 @@ import { privateRequestUrl } from "@/server/custom-requests/history";
 import { formatMinor } from "@/server/custom-requests/money";
 import {
   argentinaToday,
+  CONVERTIBLE_STATUSES,
   depositDueMinor,
   PAYABLE_STATUSES,
   pendingMinor,
@@ -25,6 +27,7 @@ import {
 } from "@/server/custom-requests/repository";
 import { getCustomRequestRepository } from "@/server/custom-requests/session";
 import { getCustomerAdminRepository } from "@/server/customers/session";
+import { orderNumber } from "@/server/orders/repository";
 
 export const metadata: Metadata = {
   title: "Encargo · Administración",
@@ -100,6 +103,23 @@ async function RequestAdmin({ params }: { params: PageProps<"/admin/encargos/[id
         </section>
       )}
 
+      {request.order && (
+        <section className="account__section" aria-labelledby="pedido-title">
+          <h2 id="pedido-title">Pedido</h2>
+          <p>
+            Convertido en el pedido <Link href={`/admin/pedidos/${request.order.id}`}>{orderNumber(request.order)}</Link> · {orderStatusLabel[request.order.status]}
+          </p>
+          <p className="muted">La entrega, la cancelación y los reembolsos se hacen en el pedido.</p>
+        </section>
+      )}
+
+      {!request.order && CONVERTIBLE_STATUSES.includes(request.status) && request.acceptedQuoteVersion !== null && request.quoteMinor !== null && (
+        <section className="account__section" aria-labelledby="convertir-title">
+          <h2 id="convertir-title">Convertir en pedido</h2>
+          <ConvertForm requestId={request.id} version={request.acceptedQuoteVersion} total={formatMinor(request.quoteMinor)} recipient={request.contactName} />
+        </section>
+      )}
+
       {hasPaymentInfo(request) && (
         <section className="account__section" aria-labelledby="pagos-title">
           <h2 id="pagos-title">Pagos</h2>
@@ -107,6 +127,7 @@ async function RequestAdmin({ params }: { params: PageProps<"/admin/encargos/[id
           {payable && (
             <>
               <h3 className="account__subtitle">Registrar un pago recibido</h3>
+              {request.order?.status === "pending_payment" && <p className="muted">Cuando los pagos cubran el total, el pedido queda pagado.</p>}
               <PaymentForm
                 requestId={request.id}
                 formKey={`pay-${request.payments.length}`}
@@ -127,6 +148,7 @@ async function RequestAdmin({ params }: { params: PageProps<"/admin/encargos/[id
           quoteOpen={quoteIsOpen(request)}
           depositDue={due > 0 ? formatMinor(due) : null}
           paid={request.paidMinor ? formatMinor(request.paidMinor) : null}
+          converted={request.order !== null}
         />
       </section>
 

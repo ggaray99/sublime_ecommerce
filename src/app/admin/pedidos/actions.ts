@@ -36,8 +36,9 @@ export async function orderAction(_state: AdminFormState, form: FormData): Promi
       if (!result.ok) return { fields: result.fields };
       ok = result.status === "paid" ? "Pago confirmado: el stock reservado pasó a venta." : "Pago tardío sin stock suficiente: el pedido quedó en revisión.";
     } else if (intent === "cancel") {
+      const { customRequestId } = await orders.getOrder(orderId);
       await orders.cancelOrder(admin.email, orderId, note);
-      ok = "Pedido cancelado; el stock reservado se liberó.";
+      ok = customRequestId ? "Pedido y encargo cancelados. No había stock reservado." : "Pedido cancelado; el stock reservado se liberó.";
     } else {
       await orders.markFulfilled(admin.email, orderId, note);
       ok = "Pedido marcado como entregado.";
@@ -50,6 +51,8 @@ export async function orderAction(_state: AdminFormState, form: FormData): Promi
   updateTag(CATALOG_TAG);
   revalidatePath("/admin/pedidos");
   revalidatePath(`/admin/pedidos/${orderId}`);
+  // Delivering or cancelling an order from a request also closes the request.
+  revalidatePath("/admin/encargos", "layout");
   return { ok };
 }
 

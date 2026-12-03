@@ -1,15 +1,18 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { formValues, requireAdmin, type AdminFormState } from "@/server/admin/guard";
 import { CustomRequestError } from "@/server/custom-requests/repository";
 import { getCustomRequestRepository } from "@/server/custom-requests/session";
-import { parsePaymentForm, parseQuoteResponse } from "@/server/custom-requests/validation";
+import { parseConversionForm, parsePaymentForm, parseQuoteResponse } from "@/server/custom-requests/validation";
 
 function changed(id: string) {
   revalidatePath("/admin/encargos");
   revalidatePath(`/admin/encargos/${id}`);
   revalidatePath(`/encargo/${id}`);
+  // A converted request's order shows its payments and steps.
+  revalidatePath("/admin/pedidos", "layout");
 }
 
 /** A business rule that did not allow the change: shown on the form, with the page refreshed to the current data. */
@@ -94,4 +97,21 @@ export async function recordPaymentAction(_state: AdminFormState, form: FormData
   }
   changed(id);
   return { ok: duplicate ? "Ese pago ya estaba registrado: no se cargó de nuevo." : "Pago registrado." };
+}
+
+/** "Convertir en pedido": once per request; a repeat opens the order already created. */
+export async function convertRequestAction(_state: AdminFormState, form: FormData): Promise<AdminFormState> {
+  const admin = await requireAdmin();
+  const values = formValues(form);
+  const id = values.requestId ?? "";
+  const parsed = parseConversionForm(values);
+  if (!parsed.ok) return { error: parsed.errors.form, fields: parsed.errors, values };
+  let orderId: string;
+  try {
+    ({ orderId } = await getCustomRequestRepository().convertToOrder(admin.email, id, parsed.value));
+  } catch (error) {
+    return refused(error, id, values);
+  }
+  changed(id);
+  redirect(`/admin/pedidos/${orderId}`);
 }

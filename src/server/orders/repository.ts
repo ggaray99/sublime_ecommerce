@@ -92,6 +92,14 @@ export type Order = {
   restockedAt: Date | null;
   /** Sum of the recorded refunds. */
   refundedMinor: number;
+  /**
+   * The custom request this order was converted from (null = a catalog order).
+   * Such an order holds no stock, never expires, and its money is recorded on
+   * the request (docs/admin-requests-operations.md).
+   */
+  customRequestId: string | null;
+  /** Version of the accepted quote it was made from. */
+  customQuoteVersion: number | null;
   notes: string;
   expiresAt: Date;
   createdAt: Date;
@@ -159,6 +167,8 @@ type OrderRow = {
   cancelled_from?: CancelledFrom | null;
   restocked_at?: Date | null;
   refunded_minor?: string | number;
+  custom_request_id?: string | null;
+  custom_quote_version?: number | null;
   notes: string;
   expires_at: Date;
   created_at: Date;
@@ -188,6 +198,8 @@ const toOrder = (row: OrderRow): Order => ({
   cancelledFrom: row.cancelled_from ?? null,
   restockedAt: row.restocked_at ? new Date(row.restocked_at) : null,
   refundedMinor: Number(row.refunded_minor ?? 0),
+  customRequestId: row.custom_request_id ?? null,
+  customQuoteVersion: row.custom_quote_version ?? null,
   notes: row.notes,
   expiresAt: new Date(row.expires_at),
   createdAt: new Date(row.created_at),
@@ -230,7 +242,8 @@ const TOTAL_SQL = "(subtotal_minor - discount_minor + coalesce(shipping_minor, 0
  * Pago payment that arrived apart from it (second charge, cancelled order, other
  * amount), counted once. When a person confirmed the order as paid with Mercado
  * Pago outside the checkout, the first such second charge or other amount is
- * that same money. Refunds never exceed it.
+ * that same money. An order converted from a custom request counts what was
+ * recorded on the request instead of its total. Refunds never exceed it.
  */
 /** An anomaly (alias a) about the very payment that had moved the order: that money is already in its total. */
 const OWN_PAYMENT = `EXISTS (SELECT 1 FROM order_events own WHERE own.order_id = orders.id AND own.actor = 'mercadopago'
@@ -238,7 +251,9 @@ const OWN_PAYMENT = `EXISTS (SELECT 1 FROM order_events own WHERE own.order_id =
 const SAME_MONEY = `EXISTS (SELECT 1 FROM order_events mp WHERE mp.order_id = orders.id AND mp.to_status IN ('paid', 'needs_review')
            AND strpos(mp.note, 'Medio: Mercado Pago (fuera del checkout).') > 0)`;
 const PAID_SQL = `(
-  CASE WHEN orders.status IN ('paid', 'shipped', 'fulfilled', 'needs_review')
+  CASE WHEN orders.custom_request_id IS NOT NULL
+       THEN coalesce((SELECT cr.paid_minor FROM custom_requests cr WHERE cr.id = orders.custom_request_id), 0)
+       WHEN orders.status IN ('paid', 'shipped', 'fulfilled', 'needs_review')
          OR EXISTS (SELECT 1 FROM order_events pe WHERE pe.order_id = orders.id AND pe.to_status IN ('paid', 'needs_review'))
        THEN ${TOTAL_SQL} ELSE 0 END
   + coalesce((SELECT sum(extra.amount_minor) FROM (
@@ -259,6 +274,36 @@ const FREE_COUPON_USES = `freed_uses AS (DELETE FROM promotion_redemptions WHERE
            UPDATE promotions p SET uses_count = greatest(0, p.uses_count - f.n)
            FROM (SELECT promotion_id, count(*)::int AS n FROM freed_uses GROUP BY promotion_id) f WHERE p.id = f.promotion_id
          )`;
+
+/**
+ * Cancelling a converted order takes the request's row lock first, the same
+ * order a payment recorded on the request uses (request, then order), so the
+ * two never deadlock. Empty for catalog orders.
+ */
+const LOCK_REQUEST = `request_lock AS (
+           SELECT r.id FROM custom_requests r JOIN orders o ON o.custom_request_id = r.id WHERE o.id = $1 FOR UPDATE OF r
+         )`;
+
+/**
+ * The request of a converted order ends with it (delivered or cancelled), in the
+ * same statement. `source` is a CTE returning the order id only when it moved.
+ * No outbox notice: the order's own history is the notification point.
+ */
+const closeRequest = (source: string, to: "delivered" | "cancelled", actor: string, label: string) => `request_before AS (
+           SELECT r.id, o.number, CASE WHEN r.status = 'in_production' AND r.finished_at IS NOT NULL THEN 'ready' ELSE r.status END AS stage
+           FROM custom_requests r JOIN orders o ON o.custom_request_id = r.id
+           WHERE o.id IN (SELECT id FROM ${source})
+         ),
+         request_closed AS (
+           UPDATE custom_requests r SET status = '${to}', updated_at = now() FROM request_before b WHERE r.id = b.id
+           RETURNING r.id, b.stage, b.number
+         ),
+         request_history AS (
+           INSERT INTO custom_request_events (request_id, from_status, to_status, actor, note)
+           SELECT id, stage, '${to}', ${actor}, '${label} SUB-' || number || '.' FROM request_closed
+         )`;
+
+const NO_STOCK = "El pedido viene de un encargo: no tiene stock que reponer.";
 
 /**
  * Puts back into stock what an order actually sold: its converted reservations,
@@ -659,6 +704,10 @@ export function createOrderRepository(sql: QueryFn) {
      */
     async confirmPayment(actor: string, id: string, note = ""): Promise<OrderStatus> {
       let order = await getOrder(id);
+      // Its money lives on the request: confirming here would count the whole total again.
+      if (order.customRequestId) {
+        throw new OrderError("invalid_transition", "Este pedido viene de un encargo: registrá los pagos en el encargo.");
+      }
       if (order.status === "pending_payment") {
         try {
           await transition(
@@ -741,8 +790,10 @@ export function createOrderRepository(sql: QueryFn) {
       const order = await getOrder(id);
       await transition(
         id,
-        `WITH target AS (
-           SELECT id, status FROM orders WHERE id = $1 AND status IN ('pending_payment', 'expired', 'needs_review')
+        `WITH ${LOCK_REQUEST},
+         target AS (
+           SELECT id, status FROM orders
+           WHERE id = $1 AND status IN ('pending_payment', 'expired', 'needs_review') AND (SELECT count(*) FROM request_lock) >= 0
          ),
          freed AS (
            UPDATE stock_reservations SET status = 'released', resolved_at = now()
@@ -765,7 +816,8 @@ export function createOrderRepository(sql: QueryFn) {
          history AS (${event("$2", order.status, "cancelled", "$3")} FROM cancelled),
          -- Like expiry: the coupon use goes back (docs/admin-orders-rules.md, 1). Only an order that
          -- still holds it (a pending one) has a redemption row; the order keeps its frozen discount.
-         ${FREE_COUPON_USES}
+         ${FREE_COUPON_USES},
+         ${closeRequest("cancelled", "cancelled", "$2", "Encargo cerrado: se canceló el pedido")}
          SELECT id FROM cancelled`,
         [id, actor, note || "Pedido cancelado."],
         "Solo se cancelan pedidos sin pago confirmado (los pagados se cancelan indicando qué pasa con el stock).",
@@ -791,21 +843,25 @@ export function createOrderRepository(sql: QueryFn) {
         return { changed: false, restockedUnits: 0 };
       };
       const order = await getOrder(id);
+      if (input.restock && order.customRequestId) throw new OrderError("invalid_input", NO_STOCK);
       if (order.status !== "paid" && order.status !== "shipped") return repeated(order);
       if (input.restock && order.status === "shipped" && !input.goodsReturned) {
         throw new OrderError("invalid_input", "El pedido ya salió: solo se repone stock si confirmás que la mercadería volvió.");
       }
-      const note = [input.restock ? "Cancelado. Stock repuesto." : "Cancelado. Sin reponer stock.", "No se devolvió dinero automáticamente.", `Motivo: ${reason}`].join(" ");
+      const stockNote = order.customRequestId ? "Sin stock que reponer." : input.restock ? "Stock repuesto." : "Sin reponer stock.";
+      const note = [`Cancelado. ${stockNote}`, "No se devolvió dinero automáticamente.", `Motivo: ${reason}`].join(" ");
       const [row] = (await sql.query(
-        `WITH cancelled AS (
+        `WITH ${LOCK_REQUEST},
+         cancelled AS (
            UPDATE orders SET status = 'cancelled', cancelled_from = $4, updated_at = now(),
                              restocked_at = CASE WHEN $5::boolean THEN now() END
-           WHERE id = $1 AND status = $4 RETURNING id, number
+           WHERE id = $1 AND status = $4 AND (SELECT count(*) FROM request_lock) >= 0 RETURNING id, number
          ),
          restocked AS (SELECT id, number FROM cancelled WHERE $5::boolean),
          ${restockSql("restocked", "$2", "Reposición por cancelación")},
          history AS (${event("$2", order.status, "cancelled", "$3")} FROM cancelled),
-         ${FREE_COUPON_USES}
+         ${FREE_COUPON_USES},
+         ${closeRequest("cancelled", "cancelled", "$2", "Encargo cerrado: se canceló el pedido")}
          SELECT id, ${RESTOCKED_UNITS} FROM cancelled`,
         [id, actor, historyNote(note), order.status, input.restock],
       )) as { units: number }[];
@@ -817,6 +873,7 @@ export function createOrderRepository(sql: QueryFn) {
     /** The later restock of a cancelled paid order (e.g. the parcel came back). Applied at most once. */
     async restockCancelledOrder(actor: string, id: string, input: { goodsReturned?: boolean; note?: string }): Promise<RestockResult> {
       const order = await getOrder(id);
+      if (order.customRequestId) throw new OrderError("invalid_transition", NO_STOCK);
       if (order.status !== "cancelled" || (order.cancelledFrom !== "paid" && order.cancelledFrom !== "shipped")) {
         throw new OrderError("invalid_transition", "Solo se repone el stock de pedidos pagados que se cancelaron.");
       }
@@ -993,7 +1050,8 @@ export function createOrderRepository(sql: QueryFn) {
         `WITH done AS (
            UPDATE orders SET status = 'fulfilled', updated_at = now()
            WHERE id = $1 AND (status = 'shipped' OR (status = 'paid' AND delivery ->> 'method' = 'pickup')) RETURNING id
-         )
+         ),
+         ${closeRequest("done", "delivered", "$2", "Entregado con el pedido")}
          ${event("$2", order.status, "fulfilled", "$3")} FROM done RETURNING order_id AS id`,
         [id, actor, note || (order.delivery.method === "pickup" ? "Retirado en el taller." : "Pedido entregado.")],
         order.delivery.method === "shipping" && order.status === "paid"

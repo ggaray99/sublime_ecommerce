@@ -13,6 +13,7 @@ import { PageIntro } from "@/components/page-intro";
 import { requestStatusLabel } from "@/components/requests/request-view";
 import { adminAvailable, getCurrentAdmin } from "@/server/admin/session";
 import { formatMinor } from "@/server/custom-requests/money";
+import { orderNumber } from "@/server/orders/repository";
 import { requestNumber, requestStage } from "@/server/custom-requests/repository";
 import { parseRequestSearch, REQUEST_PAGE_SIZE, requestSearchToQuery } from "@/server/custom-requests/search";
 import { getCustomRequestRepository } from "@/server/custom-requests/session";
@@ -114,7 +115,15 @@ async function Requests({ searchParams }: { searchParams: PageProps<"/admin/enca
                       </td>
                       <td>{request.quoteMinor === null ? "—" : formatMinor(request.quoteMinor)}</td>
                       <td>{request.paidMinor ? formatMinor(request.paidMinor) : "—"}</td>
-                      <td>{requestStatusLabel[requestStage(request)]}</td>
+                      <td>
+                        {requestStatusLabel[requestStage(request)]}
+                        {request.order && (
+                          <>
+                            <br />
+                            <Link href={`/admin/pedidos/${request.order.id}`}>Pedido {orderNumber(request.order)}</Link>
+                          </>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

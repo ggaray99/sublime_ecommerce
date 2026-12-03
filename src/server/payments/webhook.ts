@@ -134,8 +134,8 @@ export type PaymentRepository = ReturnType<typeof createPaymentRepository>;
  * - recorded: not paid yet (created, action required, failed, expired…): the order waits.
  * - mismatch: paid but the amount or currency differs from the order. Never applied.
  * - conflict: money that needs a person: paid for a cancelled or under-review order, a
- *   payment for an order something else already paid (double charge), or a refund or
- *   chargeback of a paid order.
+ *   payment for an order something else already paid (double charge) or converted from
+ *   a custom request, or a refund or chargeback of a paid order.
  * - ignored: the reference is not one of our orders.
  *
  * mismatch, conflict and needs_review leave a payment anomaly (anomalies.ts).
@@ -196,6 +196,13 @@ export async function reconcilePayment(deps: ReconcileDeps, mercadoPagoOrderId: 
     await flag(deps, payment, order.id, "amount_mismatch");
     await deps.payments.record(payment, order.id);
     return "mismatch";
+  }
+  // An order converted from a request is charged by hand and never offers a checkout:
+  // a payment for it is money a person has to look at, never applied.
+  if (payment.status === PAID && order.customRequestId) {
+    await flag(deps, payment, order.id, order.status === "cancelled" ? "paid_cancelled" : "double_charge");
+    await deps.payments.record(payment, order.id);
+    return "conflict";
   }
   // Saved before confirming: if the confirmation fails, the periodic check finds it.
   await deps.payments.record(payment, order.id);

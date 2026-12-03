@@ -6,7 +6,7 @@ import { formatPrice } from "@/lib/format";
 import { orderTotalMinor, type OrderDetail } from "@/server/orders/repository";
 import type { OrderPayment } from "@/server/orders/payments-view";
 import { REFUND_METHODS } from "@/server/orders/lifecycle-fields";
-import { DELIVERY_STATE, orderDeliveryState, orderPaymentState, PAYMENT_STATE } from "@/server/orders/status-view";
+import { DELIVERY_STATE, orderDeliveryState } from "@/server/orders/status-view";
 import { etaLabel } from "@/server/shipping/rules";
 import {
   argentinaDateTime,
@@ -14,7 +14,8 @@ import {
   mercadoPagoStatusLabel,
   mercadoPagoStatusTone,
   orderTimelineEntries,
-  PAYMENT_EXPLANATION,
+  paymentBadge,
+  paymentExplanation,
   paymentPreferenceLabel,
   reservationText,
   shippingCostLabel,
@@ -42,7 +43,7 @@ export function OrderProductsCard({ order, mockups }: { order: OrderDetail; mock
               <div className={styles.lineInfo}>
                 <p className={styles.lineName}>{item.name}</p>
                 {options && <p className={styles.muted}>{options}</p>}
-                <p className={styles.muted}>SKU {item.sku}</p>
+                <p className={styles.muted}>{order.customRequestId ? "A medida · sin producto de catálogo ni stock" : `SKU ${item.sku}`}</p>
                 {(item.designName || item.designId) && (
                   <p className={styles.text}>
                     {item.designName && <>Diseño: {item.designName}</>}
@@ -170,8 +171,7 @@ export function OrderDeliveryCard({ order }: { order: OrderDetail }) {
 
 /** Payment state and what it means, the customer's preference and the Mercado Pago payments (read-only). */
 export function OrderPaymentCard({ order, payments }: { order: OrderDetail; payments: OrderPayment[] }) {
-  const paymentState = orderPaymentState(order.status);
-  const state = PAYMENT_STATE[paymentState];
+  const state = paymentBadge(order);
   return (
     <Card section id="pago" title="Pago" actions={<Badge tone={state.tone}>{state.label}</Badge>}>
       {order.status === "needs_review" ? (
@@ -186,10 +186,10 @@ export function OrderPaymentCard({ order, payments }: { order: OrderDetail; paym
         <p className={styles.text}>
           {order.status === "cancelled" && order.paidMinor > 0
             ? "El pedido está cancelado y se había recibido dinero. Cancelar no devuelve nada: hacé la devolución por fuera y registrala."
-            : PAYMENT_EXPLANATION[paymentState]}
+            : paymentExplanation(order)}
         </p>
       )}
-      {order.status === "pending_payment" && (
+      {order.status === "pending_payment" && !order.customRequestId && (
         <p className={styles.text}>
           <strong>{reservationText(order.expiresAt)}</strong> <span className={styles.muted}>(hora de Argentina). Si no se confirma el pago, vence sola.</span>
         </p>
@@ -197,7 +197,7 @@ export function OrderPaymentCard({ order, payments }: { order: OrderDetail; paym
       <dl className={styles.facts}>
         <div>
           <dt>Medio elegido</dt>
-          <dd>{paymentPreferenceLabel(order.paymentPreference)}</dd>
+          <dd>{order.customRequestId ? "Pagos a mano, en el encargo" : paymentPreferenceLabel(order.paymentPreference)}</dd>
         </div>
         <div>
           <dt>Total del pedido</dt>

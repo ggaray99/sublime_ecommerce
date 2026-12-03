@@ -21,6 +21,7 @@ type Row = {
   delivery: Delivery;
   status: OrderStatus;
   payment_preference: string | null;
+  custom_request_id: string | null;
   subtotal_minor: string | number;
   discount_minor: string | number | null;
   shipping_minor: string | number | null;
@@ -34,7 +35,8 @@ type Row = {
 export async function exportOrdersCsv(sql: QueryFn, ids: string[], statusLabel: Record<OrderStatus, string>): Promise<string> {
   const [orders, items] = (await Promise.all([
     sql.query(
-      `SELECT id, number, created_at, contact_name, contact_email, delivery, status, payment_preference, subtotal_minor, discount_minor, shipping_minor
+      `SELECT id, number, created_at, contact_name, contact_email, delivery, status, payment_preference, custom_request_id,
+              subtotal_minor, discount_minor, shipping_minor
        FROM orders WHERE id = ANY ($1::uuid[]) ORDER BY created_at DESC, number DESC`,
       [ids],
     ),
@@ -55,7 +57,7 @@ export async function exportOrdersCsv(sql: QueryFn, ids: string[], statusLabel: 
       row.contact_email,
       row.delivery.method === "shipping" ? `Envío · ${row.delivery.address.city}` : "Retiro",
       statusLabel[row.status] ?? row.status,
-      PAYMENT_LABEL[row.payment_preference ?? "any"] ?? "",
+      row.custom_request_id ? "Presupuesto de encargo" : (PAYMENT_LABEL[row.payment_preference ?? "any"] ?? ""),
       (linesOf.get(row.id) ?? []).join(" | "),
       pesosCell(amounts.subtotalMinor),
       pesosCell(amounts.shippingMinor),

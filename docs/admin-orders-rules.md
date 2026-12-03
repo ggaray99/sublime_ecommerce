@@ -164,6 +164,10 @@ Migration 0032 is additive: no status value changes. A paid order's progress is 
 - Enforced in one statement on the order row; each form carries a key, so a double submit records once.
 - A record cannot be edited or deleted from the panel.
 
+## Orders converted from a custom request
+
+Orders with `custom_request_id` (migration 0034) hold no stock, have no catalog line, never expire, are not payable online or confirmable by hand, and their money is recorded on the request: see `admin-requests-operations.md`, "Conversion to an order". Differences with the rules above: "Cobrado" and the refund ceiling (10) are what was recorded on the request; cancelling and restocking (9) never touch stock; delivering or cancelling them also closes the request.
+
 ## 11. Customer notifications (not sent yet)
 
 Nothing is emailed. Every notification point is a row in `order_events` (its `id` can dedupe a send): `kind = 'status'` with `to_status` `pending_payment`, `paid`, `needs_review`, `expired`, `shipped`, `fulfilled` or `cancelled`; and `kind` `preparing`, `ready_for_pickup`, `tracking_updated` (`data.before` / `data.after`) or `refund_recorded` (`data.amountMinor`, `data.method`). `restocked` is internal.

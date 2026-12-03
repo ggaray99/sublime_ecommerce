@@ -48,16 +48,19 @@ export async function runOrderCommand(
       }
       case "cancel_paid": {
         const order = await orders.getOrder(id);
-        const input = parsePaidCancel(values, order.status === "shipped" || order.cancelledFrom === "shipped");
+        // An order from a request holds no stock, so there is no choice to make; asking for a restock is refused.
+        const choice = order.customRequestId ? { ...values, restock: values.restock || "none" } : values;
+        const input = parsePaidCancel(choice, order.status === "shipped" || order.cancelledFrom === "shipped");
         if (!input.ok) return { fields: input.fields };
         const result = await orders.cancelPaidOrder(actor, id, input.value);
         if (!result.changed) return { ok: "El pedido ya estaba cancelado: no se guardó nada nuevo." };
-        return { ok: `Pedido cancelado. ${input.value.restock ? restockText(result.restockedUnits) : "El stock no cambió."} ${NO_MONEY}` };
+        const stock = order.customRequestId ? "No había stock que reponer." : input.value.restock ? restockText(result.restockedUnits) : "El stock no cambió.";
+        return { ok: `Pedido cancelado. ${stock} ${NO_MONEY}` };
       }
       case "restock": {
         const order = await orders.getOrder(id);
         const goodsReturned = values.goodsReturned === "on";
-        if (order.cancelledFrom === "shipped" && !goodsReturned) return { fields: { goodsReturned: "Confirmá que la mercadería volvió." } };
+        if (!order.customRequestId && order.cancelledFrom === "shipped" && !goodsReturned) return { fields: { goodsReturned: "Confirmá que la mercadería volvió." } };
         const result = await orders.restockCancelledOrder(actor, id, { goodsReturned, note });
         return { ok: result.changed ? `Stock repuesto. ${restockText(result.restockedUnits)}` : "El stock de este pedido ya se había repuesto." };
       }

@@ -5,7 +5,9 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { ClearCart } from "@/components/cart/clear-cart";
 import { argentinaTime, loadOrderMockups, OrderSummary } from "@/components/orders/order-view";
+import { ConvertedOrderPanel } from "@/components/orders/converted-order-panel";
 import { PageIntro } from "@/components/page-intro";
+import { getCustomRequestRepository } from "@/server/custom-requests/session";
 import { getCurrentCustomer } from "@/server/customers/session";
 import { orderNumber, type OrderDetail } from "@/server/orders/repository";
 import { getOrderRepository, ordersAvailable } from "@/server/orders/session";
@@ -59,6 +61,8 @@ async function OrderPage({ params, searchParams }: Pick<Props, "params" | "searc
   const payOnline = view.showPay;
   const paymentNotice = paymentPageNotice(typeof query.pago === "string" ? query.pago : undefined, order.status, view.notice);
   const logistics = customerLogistics(order);
+  // An order made from a custom request: its payments, files and history are there.
+  const request = order.customRequestId ? await getCustomRequestRepository().get(order.customRequestId) : null;
   // The same page again, keeping what Mercado Pago sent back: reloading must not offer a second payment.
   const reload = `/pedido/${order.id}?${new URLSearchParams(Object.entries(query).filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[0] !== "nuevo"))}`;
 
@@ -72,6 +76,7 @@ async function OrderPage({ params, searchParams }: Pick<Props, "params" | "searc
             {paymentNotice.text}
           </p>
         )}
+        {request && <ConvertedOrderPanel order={order} request={request} />}
         {order.status === "pending_payment" && view.confirming && (
           <div className="panel panel--muted" role="status">
             <p>
@@ -82,7 +87,7 @@ async function OrderPage({ params, searchParams }: Pick<Props, "params" | "searc
             </p>
           </div>
         )}
-        {order.status === "pending_payment" && !view.confirming && (
+        {order.status === "pending_payment" && !view.confirming && !request && (
           <div className="panel panel--muted" role="status">
             <p>
               <strong>Reservamos el stock hasta las {argentinaTime(order.expiresAt).split(" ")[1]} (hora de Argentina).</strong>{" "}

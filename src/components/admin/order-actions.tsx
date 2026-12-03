@@ -23,7 +23,7 @@ type Props = {
   /** `shipping` orders go out with tracking before being delivered; pickups are delivered directly. */
   shipping: boolean;
   /** Steps and cancellation marks that decide which actions remain. */
-  progress: Pick<Order, "preparingAt" | "readyAt" | "cancelledFrom" | "restockedAt">;
+  progress: Pick<Order, "preparingAt" | "readyAt" | "cancelledFrom" | "restockedAt" | "customRequestId">;
   /** Current tracking, to correct it. */
   tracking: Tracking | null;
 };
@@ -64,6 +64,7 @@ export function OrderActions({ orderId, code, status, shipping, progress, tracki
               code={code}
               status={status}
               shipping={shipping}
+              fromRequest={Boolean(progress.customRequestId)}
               left={status === "shipped" || progress.cancelledFrom === "shipped"}
               tracking={tracking}
               primary={index === 0 && !isCancel(action.intent)}
@@ -90,7 +91,16 @@ type DialogCopy = { title: string; description: string; confirm: string; variant
 const isCancel = (intent: OrderIntent) => intent === "cancel" || intent === "cancel_paid";
 const NO_MONEY = "No se devuelve dinero automáticamente: la devolución se hace por fuera y se registra en el pedido.";
 
-function copyFor(intent: OrderIntent, code: string, status: OrderStatus, shipping: boolean): DialogCopy {
+function copyFor(intent: OrderIntent, code: string, status: OrderStatus, shipping: boolean, fromRequest: boolean): DialogCopy {
+  // An order from a request holds no stock; cancelling it also closes the request.
+  if (fromRequest && isCancel(intent)) {
+    return {
+      title: `¿Cancelar ${code}?`,
+      description: `Se cancelan el pedido y su encargo. No hay stock reservado ni para reponer. No se puede deshacer. ${NO_MONEY}`,
+      confirm: "Cancelar pedido",
+      variant: "critical",
+    };
+  }
   switch (intent) {
     case "prepare":
       return {
@@ -159,6 +169,8 @@ type ActionDialogProps = {
   code: string;
   status: OrderStatus;
   shipping: boolean;
+  /** Converted from a custom request: no stock choices. */
+  fromRequest: boolean;
   /** The goods already left the workshop. */
   left: boolean;
   tracking: Tracking | null;
@@ -171,9 +183,9 @@ type ActionDialogProps = {
   dispatch: (form: FormData) => void;
 };
 
-function ActionDialog({ action, orderId, code, status, shipping, left, tracking, primary, open, onShow, onClose, result, pending, dispatch }: ActionDialogProps) {
+function ActionDialog({ action, orderId, code, status, shipping, fromRequest, left, tracking, primary, open, onShow, onClose, result, pending, dispatch }: ActionDialogProps) {
   const formId = useId();
-  const copy = copyFor(action.intent, code, status, shipping);
+  const copy = copyFor(action.intent, code, status, shipping, fromRequest);
   // Controlled, so a failed submit keeps what was typed (React resets uncontrolled form fields).
   const [note, setNote] = useState("");
   const [carrier, setCarrier] = useState("");
@@ -267,7 +279,7 @@ function ActionDialog({ action, orderId, code, status, shipping, left, tracking,
               </div>
             </>
           )}
-          {action.intent === "cancel_paid" && (
+          {action.intent === "cancel_paid" && !fromRequest && (
             <fieldset className={styles.choices} aria-describedby={fields.restock ? `${formId}-restock` : undefined}>
               <legend>Stock</legend>
               <label>

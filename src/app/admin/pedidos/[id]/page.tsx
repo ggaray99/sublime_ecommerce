@@ -13,17 +13,20 @@ import {
   OrderProductsCard,
 } from "@/components/admin/orders/detail-cards";
 import styles from "@/components/admin/orders/detail.module.css";
+import { paymentBadge } from "@/components/admin/orders/detail-helpers";
 import { ManualPaymentAction } from "@/components/admin/orders/manual-payment-action";
 import { RefundAction } from "@/components/admin/orders/refund-action";
+import { OrderRequestCard } from "@/components/admin/orders/request-card";
 import { AdminUnavailable } from "@/components/admin/shared";
 import { Badge, Breadcrumbs, Card, PageHeader, Skeleton, SkeletonBlock, SkeletonText, Stack, VisuallyHidden } from "@/components/admin/ui";
 import { loadOrderMockups } from "@/components/orders/order-view";
 import { adminAvailable, getCurrentAdmin } from "@/server/admin/session";
+import { getCustomRequestRepository } from "@/server/custom-requests/session";
 import { getSql } from "@/server/db/client";
 import { listOrderPayments } from "@/server/orders/payments-view";
 import { OrderError, orderNumber } from "@/server/orders/repository";
 import { getOrderRepository } from "@/server/orders/session";
-import { DELIVERY_STATE, orderDeliveryState, orderPaymentState, PAYMENT_STATE, REFUND_STATE, refundState } from "@/server/orders/status-view";
+import { DELIVERY_STATE, orderDeliveryState, REFUND_STATE, refundState } from "@/server/orders/status-view";
 import { createAnomalyRepository } from "@/server/payments/anomalies";
 
 export const metadata: Metadata = {
@@ -47,14 +50,15 @@ async function OrderAdmin({ params }: Pick<Props, "params">) {
     if (error instanceof OrderError && error.code === "not_found") notFound();
     throw error;
   });
-  const [mockups, payments, anomalies] = await Promise.all([
+  const [mockups, payments, anomalies, request] = await Promise.all([
     loadOrderMockups(order, repo),
     listOrderPayments(getSql(), order.id),
     createAnomalyRepository(getSql()).listForOrder(order.id),
+    order.customRequestId ? getCustomRequestRepository().get(order.customRequestId) : null,
   ]);
 
   const code = orderNumber(order);
-  const payment = PAYMENT_STATE[orderPaymentState(order.status)];
+  const payment = paymentBadge(order);
   const deliveryState = orderDeliveryState(order.status, order.delivery.method, order);
   const delivery = DELIVERY_STATE[deliveryState];
   const refunded = refundState(order.paidMinor, order.refundedMinor);
@@ -92,6 +96,7 @@ async function OrderAdmin({ params }: Pick<Props, "params">) {
         <div className={styles.main}>
           <OrderAnomaliesCard anomalies={anomalies} />
           <OrderProductsCard order={order} mockups={mockups} />
+          {request && <OrderRequestCard request={request} />}
           <OrderDeliveryCard order={order} />
           <OrderHistoryCard order={order} />
         </div>
@@ -99,13 +104,19 @@ async function OrderAdmin({ params }: Pick<Props, "params">) {
         <div className={styles.side}>
           <Card section id="acciones" title="Acciones">
             <div className={styles.actionsBody}>
-              <ManualPaymentAction orderId={order.id} code={code} status={order.status} />
+              {!order.customRequestId && <ManualPaymentAction orderId={order.id} code={code} status={order.status} />}
               <OrderActions
                 orderId={order.id}
                 code={code}
                 status={order.status}
                 shipping={order.delivery.method === "shipping"}
-                progress={{ preparingAt: order.preparingAt, readyAt: order.readyAt, cancelledFrom: order.cancelledFrom, restockedAt: order.restockedAt }}
+                progress={{
+                  preparingAt: order.preparingAt,
+                  readyAt: order.readyAt,
+                  cancelledFrom: order.cancelledFrom,
+                  restockedAt: order.restockedAt,
+                  customRequestId: order.customRequestId,
+                }}
                 tracking={order.tracking}
               />
               <RefundAction orderId={order.id} code={code} remainingMinor={order.paidMinor - order.refundedMinor} />

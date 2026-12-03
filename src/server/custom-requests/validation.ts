@@ -1,7 +1,8 @@
 import { quoteProductTypes, validateQuote, type QuoteErrors } from "../../lib/quote.ts";
 import { parsePesos } from "../admin/validation.ts";
+import { parseAddress } from "../customers/validation.ts";
 import { MANUAL_PAYMENT_METHODS, REFERENCE_MAX } from "../orders/manual-payment-fields.ts";
-import { argentinaToday, PAYMENT_KINDS, type NewCustomRequest, type NewRequestPayment, type QuoteResponse } from "./repository.ts";
+import { argentinaToday, PAYMENT_KINDS, type NewCustomRequest, type NewRequestPayment, type QuoteResponse, type RequestConversion } from "./repository.ts";
 
 type Data = Record<string, unknown>;
 const text = (data: Data, key: string) => (typeof data[key] === "string" ? (data[key] as string).trim() : "");
@@ -90,4 +91,39 @@ export function parsePaymentForm(data: Data): { ok: true; value: NewRequestPayme
   if (!/^[A-Za-z0-9_-]{1,80}$/.test(idempotencyKey)) errors.form = "Recargá la página e intentá de nuevo.";
   if (Object.keys(errors).length || !kind || !method || amountMinor === null) return { ok: false, errors };
   return { ok: true, value: { kind, amountMinor, method, reference, note, idempotencyKey } };
+}
+
+/**
+ * "Convertir en pedido": the delivery staff agreed with the customer. The
+ * shipping cost is the part of the accepted total that pays it; it is typed,
+ * never assumed. The address notes arrive as "addressNotes", like at checkout.
+ */
+export function parseConversionForm(data: Data): { ok: true; value: RequestConversion } | { ok: false; errors: Record<string, string> } {
+  const errors: Record<string, string> = {};
+  const version = text(data, "quoteVersion");
+  if (!/^[1-9]\d{0,5}$/.test(version)) errors.form = "Recargá la página e intentá de nuevo.";
+  const method = text(data, "deliveryMethod");
+  const cost = text(data, "shippingCost");
+  let delivery: RequestConversion["delivery"] = { method: "pickup" };
+  let shippingMinor = 0;
+  if (method === "shipping") {
+    const field = (name: string) => (name === "notes" ? "addressNotes" : name);
+    const address = parseAddress({ get: (name: string) => text(data, field(name)) });
+    if (!address.ok) {
+      for (const [key, message] of Object.entries(address.errors as Record<string, string>)) errors[field(key)] = message;
+    } else {
+      const { recipient, street, streetNumber, apartment, city, province, postalCode, notes } = address.value;
+      delivery = { method: "shipping", address: { recipient, street, streetNumber, apartment, city, province, postalCode, notes } };
+    }
+    const parsed = cost ? parsePesos(cost) : null;
+    if (parsed === null) errors.shippingCost = "Indicá cuánto del total es el envío (0 si no se cobra aparte).";
+    else shippingMinor = parsed;
+  } else if (method !== "pickup") {
+    errors.deliveryMethod = "Elegí cómo se entrega.";
+  } else if (cost && parsePesos(cost) !== 0) {
+    errors.shippingCost = "Un retiro no lleva costo de envío: dejalo vacío.";
+  }
+  if (data.confirm !== "on") errors.confirm = "Confirmá la conversión.";
+  if (Object.keys(errors).length) return { ok: false, errors };
+  return { ok: true, value: { quoteVersion: Number(version), delivery, shippingMinor } };
 }

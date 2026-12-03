@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { newestFirst } from "../db/list-filter.ts";
 import type { QueryFn } from "../customers/repository.ts";
 import { MANUAL_PAYMENT_METHODS } from "../orders/manual-payment-fields.ts";
+import type { Delivery, OrderStatus } from "../orders/repository.ts";
 import { formatMinor } from "./money.ts";
 
 export const REQUEST_STATUSES = ["received", "quoted", "accepted", "declined", "in_production", "delivered", "cancelled"] as const;
@@ -25,6 +26,9 @@ export const paymentMethodLabel = (method: string) => MANUAL_PAYMENT_METHODS.fin
 
 /** Statuses with an accepted quote, where money can be written down. */
 export const PAYABLE_STATUSES: readonly RequestStatus[] = ["accepted", "in_production", "delivered"];
+
+/** Statuses that can become an order: accepted, in production or finished. */
+export const CONVERTIBLE_STATUSES: readonly RequestStatus[] = ["accepted", "in_production"];
 
 /** Requests per email per hour (anti-spam for the public form). */
 export const MAX_REQUESTS_PER_HOUR = 5;
@@ -83,10 +87,32 @@ export type CustomRequest = {
   acceptedQuoteVersion: number | null;
   paidMinor: number;
   finishedAt: Date | null;
+  /** When it became an order; from then on delivery and cancellation happen on the order. */
+  convertedAt: Date | null;
   createdAt: Date;
 };
 
-export type CustomRequestDetail = CustomRequest & { files: RequestFile[]; events: RequestEvent[]; quotes: QuoteVersion[]; payments: RequestPayment[] };
+/** The order a request was converted into. `accessToken` is that order's private link: same audience as the request's. */
+export type LinkedOrder = { id: string; number: number; accessToken: string; status: OrderStatus; refundedMinor: number };
+
+export type CustomRequestDetail = CustomRequest & {
+  files: RequestFile[];
+  events: RequestEvent[];
+  quotes: QuoteVersion[];
+  payments: RequestPayment[];
+  order: LinkedOrder | null;
+};
+
+/** What staff decide when converting: requests do not collect delivery data. */
+export type RequestConversion = {
+  /** The accepted quote version on screen. */
+  quoteVersion: number;
+  delivery: Delivery;
+  /** The part of the accepted total that pays the shipping (0 = none apart). Never added on top. */
+  shippingMinor: number;
+};
+
+export type ConversionResult = { changed: boolean; orderId: string; orderNumber: number };
 
 /** What is still owed on the quoted total. */
 export const pendingMinor = (request: Pick<CustomRequest, "quoteMinor" | "paidMinor">) => Math.max(0, (request.quoteMinor ?? 0) - request.paidMinor);
@@ -97,6 +123,7 @@ export const depositDueMinor = (request: Pick<CustomRequest, "depositMinor" | "p
 export type RequestListItem = CustomRequest & {
   /** The account that made the request (signed in), which may differ from its contact. */
   account: { authUserId: string; name: string; email: string } | null;
+  order: { id: string; number: number } | null;
 };
 
 export type RequestSearchResult = {
@@ -149,7 +176,10 @@ export type CustomRequestErrorCode =
   | "stale_quote"
   | "deposit_pending"
   | "over_total"
-  | "payment_conflict";
+  | "payment_conflict"
+  | "invalid_input"
+  /** The request is already an order: that step happens there. */
+  | "converted";
 
 export class CustomRequestError extends Error {
   readonly code: CustomRequestErrorCode;
@@ -184,6 +214,7 @@ type RequestRow = {
   accepted_quote_version: number | null;
   paid_minor: string | number;
   finished_at: Date | null;
+  converted_at?: Date | null;
   created_at: Date;
 };
 
@@ -262,6 +293,7 @@ const toRequest = (row: RequestRow): CustomRequest => ({
   acceptedQuoteVersion: row.accepted_quote_version,
   paidMinor: Number(row.paid_minor),
   finishedAt: row.finished_at ? new Date(row.finished_at) : null,
+  convertedAt: row.converted_at ? new Date(row.converted_at) : null,
   createdAt: new Date(row.created_at),
 });
 
@@ -278,6 +310,7 @@ export const quoteIsOpen = (request: Pick<CustomRequest, "status" | "quoteValidU
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const CHANGED = "El encargo cambió mientras tanto. Recargá la página.";
+const CONVERTED = "El encargo ya es un pedido: la entrega y la cancelación se hacen en el pedido.";
 const WRONG_STATUS = "Esta acción no corresponde al estado actual del encargo.";
 const STALE_QUOTE = "El presupuesto cambió mientras tanto. Revisá los datos actualizados antes de continuar.";
 
@@ -300,7 +333,7 @@ export function createCustomRequestRepository(sql: QueryFn) {
     if (!UUID.test(id)) throw new CustomRequestError("not_found", "El encargo no existe.");
     const [row] = (await sql.query("SELECT * FROM custom_requests WHERE id = $1", [id])) as RequestRow[];
     if (!row) throw new CustomRequestError("not_found", "El encargo no existe.");
-    const [files, events, quotes, payments] = await Promise.all([
+    const [files, events, quotes, payments, linked] = await Promise.all([
       sql.query("SELECT id, original_name, content_type, size_bytes, pathname, role FROM custom_request_files WHERE request_id = $1 ORDER BY created_at", [id]) as Promise<
         { id: string; original_name: string; content_type: string; size_bytes: number; pathname: string; role: FileRole }[]
       >,
@@ -309,7 +342,11 @@ export function createCustomRequestRepository(sql: QueryFn) {
       >,
       sql.query("SELECT * FROM custom_request_quotes WHERE request_id = $1 ORDER BY version", [id]) as Promise<QuoteRow[]>,
       sql.query("SELECT * FROM custom_request_payments WHERE request_id = $1 ORDER BY created_at, id", [id]) as Promise<PaymentRow[]>,
+      sql.query("SELECT id, number, access_token, status, refunded_minor FROM orders WHERE custom_request_id = $1", [id]) as Promise<
+        { id: string; number: string | number; access_token: string; status: OrderStatus; refunded_minor: string | number }[]
+      >,
     ]);
+    const [order] = linked;
     return {
       ...toRequest(row),
       files: files.map((file) => ({ id: file.id, originalName: file.original_name, contentType: file.content_type, sizeBytes: file.size_bytes, pathname: file.pathname, role: file.role })),
@@ -322,6 +359,9 @@ export function createCustomRequestRepository(sql: QueryFn) {
       })),
       quotes: quotes.map(toQuote),
       payments: payments.map(toPayment),
+      order: order
+        ? { id: order.id, number: Number(order.number), accessToken: order.access_token, status: order.status, refundedMinor: Number(order.refunded_minor) }
+        : null,
     };
   }
 
@@ -361,6 +401,12 @@ export function createCustomRequestRepository(sql: QueryFn) {
     const current = await get(id);
     if (!from.includes(current.status)) throw new CustomRequestError("invalid_transition", WRONG_STATUS);
     return current;
+  }
+
+  /** A change that no longer applies to a converted request, or that lost a race. */
+  async function lost(id: string): Promise<never> {
+    if ((await get(id)).convertedAt) throw new CustomRequestError("converted", CONVERTED);
+    throw new CustomRequestError("invalid_transition", CHANGED);
   }
 
   /** A repeated payment form: true when it already recorded this same payment, an error when it recorded another. */
@@ -441,16 +487,24 @@ export function createCustomRequestRepository(sql: QueryFn) {
       const page = Math.min(Math.max(filter.page, 1), pages);
       if (filter.stage) where.push(`${STAGE_SQL} = ${param(filter.stage)}`);
       const rows = (await sql.query(
-        `SELECT r.*, u.id AS account_id, COALESCE(NULLIF(c.full_name, ''), u.name) AS account_name, u.email AS account_email
-         ${from} ${clause()}
+        `SELECT r.*, u.id AS account_id, COALESCE(NULLIF(c.full_name, ''), u.name) AS account_name, u.email AS account_email,
+                o.id AS order_id, o.number AS order_number
+         ${from} LEFT JOIN orders o ON o.custom_request_id = r.id ${clause()}
          ORDER BY r.created_at DESC, r.number DESC
          LIMIT $${params.length + 1}::int OFFSET $${params.length + 2}::int`,
         [...params, pageSize, (page - 1) * pageSize],
-      )) as (RequestRow & { account_id: string | null; account_name: string | null; account_email: string | null })[];
+      )) as (RequestRow & {
+        account_id: string | null;
+        account_name: string | null;
+        account_email: string | null;
+        order_id: string | null;
+        order_number: string | number | null;
+      })[];
       return {
         items: rows.map((row) => ({
           ...toRequest(row),
           account: row.account_id ? { authUserId: row.account_id, name: row.account_name ?? "", email: row.account_email ?? "" } : null,
+          order: row.order_id ? { id: row.order_id, number: Number(row.order_number) } : null,
         })),
         total,
         page,
@@ -562,7 +616,9 @@ export function createCustomRequestRepository(sql: QueryFn) {
 
     /**
      * Writes down money received for an accepted quote. The paid total never
-     * exceeds the quoted one, and repeating a form records nothing new.
+     * exceeds the quoted one, and repeating a form records nothing new. This is
+     * the only ledger of a converted request too: completing the total marks its
+     * order paid in the same statement.
      */
     async recordPayment(actor: string, id: string, payment: NewRequestPayment): Promise<{ duplicate: boolean }> {
       const current = await get(id);
@@ -583,6 +639,8 @@ export function createCustomRequestRepository(sql: QueryFn) {
           `WITH changed AS (
              UPDATE custom_requests SET paid_minor = paid_minor + $2::bigint, updated_at = now()
              WHERE id = $1 AND status = ANY($3::text[]) AND quote_minor IS NOT NULL AND paid_minor + $2::bigint <= quote_minor
+               -- A conversion that committed meanwhile is not visible to this statement: read again.
+               AND (converted_at IS NOT NULL) = $11::boolean
              RETURNING *, CASE WHEN status = 'in_production' AND finished_at IS NOT NULL THEN 'ready' ELSE status END AS stage
            ),
            payment AS (
@@ -600,9 +658,21 @@ export function createCustomRequestRepository(sql: QueryFn) {
                     jsonb_build_object('requestId', changed.id, 'number', changed.number, 'paymentId', payment.id, 'paymentKind', $4::text,
                                        'amountMinor', $2::bigint, 'pendingMinor', changed.quote_minor - changed.paid_minor)
              FROM changed, payment
+           ),
+           order_paid AS (
+             UPDATE orders o SET status = 'paid', updated_at = now() FROM changed
+             WHERE o.custom_request_id = changed.id AND o.status = 'pending_payment' AND changed.paid_minor >= changed.quote_minor
+             RETURNING o.id, changed.number AS request_number
+           ),
+           order_history AS (
+             INSERT INTO order_events (order_id, from_status, to_status, actor, note)
+             SELECT id, 'pending_payment', 'paid', $8, 'Pago completo, registrado en el encargo ENC-' || request_number || '.' FROM order_paid
            )
            SELECT id FROM payment`,
-          [id, payment.amountMinor, PAYABLE_STATUSES, payment.kind, payment.method, payment.reference, payment.note, actor, payment.idempotencyKey, note],
+          [
+            id, payment.amountMinor, PAYABLE_STATUSES, payment.kind, payment.method, payment.reference, payment.note, actor, payment.idempotencyKey, note,
+            current.convertedAt !== null,
+          ],
         );
       } catch (error) {
         if ((error as { code?: string }).code === "23505" && (await alreadyRecorded(id, payment))) return { duplicate: true };
@@ -611,6 +681,8 @@ export function createCustomRequestRepository(sql: QueryFn) {
       if (rows.length) return { duplicate: false };
       if (await alreadyRecorded(id, payment)) return { duplicate: true };
       const latest = await get(id);
+      // converted_at is set only once, so this retries at most once.
+      if (latest.convertedAt && !current.convertedAt) return this.recordPayment(actor, id, payment);
       if (payment.amountMinor > pendingMinor(latest)) throw overTotal(latest);
       throw new CustomRequestError("invalid_transition", CHANGED);
     },
@@ -649,6 +721,7 @@ export function createCustomRequestRepository(sql: QueryFn) {
     /** Hands over a finished request. A pending balance does not block it, but the history says so. */
     async markDelivered(actor: string, id: string, note: string) {
       const current = await inStatus(id, ["in_production"]);
+      if (current.convertedAt) throw new CustomRequestError("converted", CONVERTED);
       if (!current.finishedAt) throw new CustomRequestError("invalid_transition", "Primero marcá el encargo como terminado.");
       const pending = pendingMinor(current);
       const done = await apply(current, {
@@ -656,17 +729,113 @@ export function createCustomRequestRepository(sql: QueryFn) {
         actor,
         note: `${note || "Encargo entregado."}${pending ? ` Saldo pendiente: ${formatMinor(pending)}.` : ""}`,
         notice: "request.delivered",
-        where: "AND finished_at IS NOT NULL AND paid_minor = $8",
+        where: "AND finished_at IS NOT NULL AND paid_minor = $8 AND converted_at IS NULL",
         params: [current.paidMinor],
       });
-      if (!done) throw new CustomRequestError("invalid_transition", CHANGED);
+      if (!done) await lost(id);
     },
 
     /** Recorded payments stay: returning money is handled outside the site. */
     async cancel(actor: string, id: string, note: string) {
       const current = await inStatus(id, ["received", "quoted", "accepted", "in_production"]);
-      const done = await apply(current, { to: "cancelled", actor, note, notice: "request.cancelled" });
-      if (!done) throw new CustomRequestError("invalid_transition", CHANGED);
+      if (current.convertedAt) throw new CustomRequestError("converted", CONVERTED);
+      const done = await apply(current, { to: "cancelled", actor, note, notice: "request.cancelled", where: "AND converted_at IS NULL" });
+      if (!done) await lost(id);
+    },
+
+    /**
+     * Turns an accepted request (also in production or finished) into an order,
+     * once. The order keeps the contact, the accepted quote version and its total
+     * (shipping included); its single line has no catalog product, stock or
+     * reservation, and it never expires. Payments stay on the request, and the
+     * order is 'paid' only when they cover the total.
+     */
+    async convertToOrder(actor: string, id: string, input: RequestConversion): Promise<ConversionResult> {
+      const repeated = (request: CustomRequestDetail): ConversionResult | null =>
+        request.order ? { changed: false, orderId: request.order.id, orderNumber: request.order.number } : null;
+      const current = await get(id);
+      const earlier = repeated(current);
+      if (earlier) return earlier;
+      if (!CONVERTIBLE_STATUSES.includes(current.status) || current.quoteMinor === null) {
+        throw new CustomRequestError("invalid_transition", "Solo se convierten encargos aceptados, en producción o terminados.");
+      }
+      if (input.quoteVersion !== current.acceptedQuoteVersion) throw new CustomRequestError("stale_quote", STALE_QUOTE);
+      const { delivery, shippingMinor } = input;
+      if (!Number.isSafeInteger(shippingMinor) || shippingMinor < 0 || shippingMinor >= current.quoteMinor || (delivery.method === "pickup" && shippingMinor !== 0)) {
+        throw new CustomRequestError(
+          "invalid_input",
+          delivery.method === "pickup"
+            ? "Un retiro no lleva costo de envío."
+            : `El envío es una parte del total presupuestado: tiene que ser menor que ${formatMinor(current.quoteMinor)}.`,
+        );
+      }
+      const shipping = {
+        method: delivery.method,
+        costMinor: shippingMinor,
+        label: delivery.method === "pickup" ? "Retiro en el taller" : "Acordado en el presupuesto",
+        ruleId: null,
+        free: false,
+        etaMinDays: null,
+        etaMaxDays: null,
+      };
+      // The request row is claimed only as it was read (status and money); the unique
+      // link on orders is the backstop. The idempotency key has a ':', which a checkout cannot send.
+      const rows = await sql.query(
+        `WITH changed AS (
+           UPDATE custom_requests SET converted_at = now(), updated_at = now()
+           WHERE id = $1 AND converted_at IS NULL AND status = $2 AND accepted_quote_version = $3::int AND paid_minor = $4::bigint
+           RETURNING *, CASE WHEN status = 'in_production' AND finished_at IS NOT NULL THEN 'ready' ELSE status END AS stage
+         ),
+         created AS (
+           INSERT INTO orders (access_token, customer_id, contact_name, contact_email, delivery, status, subtotal_minor, shipping_minor, shipping,
+                               idempotency_key, expires_at, custom_request_id, custom_quote_version)
+           SELECT $5, customer_id, contact_name, contact_email, $6::jsonb, CASE WHEN paid_minor >= quote_minor THEN 'paid' ELSE 'pending_payment' END,
+                  quote_minor - $7::bigint, $7::bigint, $8::jsonb, 'request:' || id, now(), id, accepted_quote_version
+           FROM changed
+           RETURNING id, number, status, subtotal_minor
+         ),
+         line AS (
+           INSERT INTO order_items (order_id, variant_id, product_legacy_id, sku, name, quantity, unit_price_minor, line_total_minor)
+           SELECT created.id, NULL, '', 'ENC-' || changed.number,
+                  'Encargo ENC-' || changed.number || ': ' || changed.product_type || ' (' || changed.quantity || ' unidades aprox.)',
+                  1, created.subtotal_minor, created.subtotal_minor
+           FROM created, changed
+         ),
+         order_history AS (
+           INSERT INTO order_events (order_id, from_status, to_status, actor, note)
+           SELECT created.id, NULL, created.status, $9, 'Pedido creado desde el encargo ENC-' || changed.number || '. ' || $10 || ' Sin stock ni reserva.'
+           FROM created, changed
+         ),
+         history AS (
+           INSERT INTO custom_request_events (request_id, from_status, to_status, actor, note)
+           SELECT changed.id, changed.stage, changed.stage, $9, 'Convertido en el pedido SUB-' || created.number || '.' FROM changed, created
+         ),
+         notice AS (
+           INSERT INTO notification_outbox (kind, payload)
+           SELECT 'request.converted', jsonb_build_object('requestId', changed.id, 'number', changed.number, 'quoteVersion', changed.accepted_quote_version,
+                                                          'orderId', created.id, 'orderNumber', created.number)
+           FROM changed, created
+         )
+         SELECT id, number FROM created`,
+        [
+          id,
+          current.status,
+          input.quoteVersion,
+          current.paidMinor,
+          randomBytes(24).toString("base64url"),
+          JSON.stringify(delivery),
+          shippingMinor,
+          JSON.stringify(shipping),
+          actor,
+          `Pagos registrados en el encargo: ${formatMinor(current.paidMinor)} de ${formatMinor(current.quoteMinor)}.`,
+        ],
+      );
+      const [row] = rows as { id: string; number: string | number }[];
+      if (row) return { changed: true, orderId: row.id, orderNumber: Number(row.number) };
+      // The same submit twice at once, or the request moved meanwhile.
+      const won = repeated(await get(id));
+      if (won) return won;
+      throw new CustomRequestError("invalid_transition", CHANGED);
     },
   };
 }

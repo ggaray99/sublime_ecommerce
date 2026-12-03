@@ -19,7 +19,9 @@ function PaymentCell({ order }: { order: Order }) {
   return (
     <span className={s.state}>
       <Badge tone={state.tone}>{state.label}</Badge>
-      {order.status === "pending_payment" && <span className={p.meta}>reserva hasta {shortTime(order.expiresAt)}</span>}
+      {order.status === "pending_payment" && (
+        <span className={p.meta}>{order.customRequestId ? "saldo en el encargo" : `reserva hasta ${shortTime(order.expiresAt)}`}</span>
+      )}
       {order.refundedMinor > 0 && <span className={p.meta}>reembolsado {formatPrice(order.refundedMinor / 100)}</span>}
     </span>
   );

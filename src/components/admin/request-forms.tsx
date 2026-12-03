@@ -1,8 +1,9 @@
 "use client";
 
 import { useActionState, useId, useState } from "react";
-import { recordPaymentAction, requestAction, sendQuoteAction } from "@/app/admin/encargos/actions";
+import { convertRequestAction, recordPaymentAction, requestAction, sendQuoteAction } from "@/app/admin/encargos/actions";
 import type { AdminFormState } from "@/server/admin/guard";
+import { PROVINCES } from "@/server/customers/validation";
 import { MANUAL_PAYMENT_METHODS, REFERENCE_MAX } from "@/server/orders/manual-payment-fields";
 import type { RequestStage } from "@/server/custom-requests/repository";
 import { Field, Status } from "./forms";
@@ -66,6 +67,7 @@ export function RequestActions({
   quoteOpen,
   depositDue,
   paid,
+  converted,
 }: {
   requestId: string;
   stage: RequestStage;
@@ -76,16 +78,20 @@ export function RequestActions({
   depositDue: string | null;
   /** Formatted amount already paid, if any. */
   paid: string | null;
+  /** Already an order: only production is tracked here. */
+  converted: boolean;
 }) {
   const [state, action, pending] = useActionState<AdminFormState, FormData>(requestAction, {});
   const hintId = useId();
-  const buttons = (BUTTONS[stage] ?? []).filter((button) => quoteOpen || (button.intent !== "accept" && button.intent !== "decline"));
+  const buttons = (BUTTONS[stage] ?? []).filter(
+    (button) => (quoteOpen || (button.intent !== "accept" && button.intent !== "decline")) && !(converted && (button.intent === "cancel" || button.intent === "deliver")),
+  );
   const blocked = stage === "accepted" && depositDue !== null;
   if (!buttons.length) {
     return (
       <>
         <Status state={state} />
-        <p className="muted">No hay acciones para este estado.</p>
+        <p className="muted">{converted ? "La entrega y la cancelación se hacen en el pedido." : "No hay acciones para este estado."}</p>
       </>
     );
   }
@@ -106,13 +112,14 @@ export function RequestActions({
             : "El presupuesto venció: actualizalo para que pueda aceptarse."}
         </p>
       )}
-      {paid && <p className="form-alert">Hay {paid} registrados: si cancelás, la devolución se hace por fuera del sitio.</p>}
+      {converted && <p className="muted">El encargo ya es un pedido: acá solo se registra la producción. La entrega y la cancelación se hacen en el pedido.</p>}
+      {paid && !converted && <p className="form-alert">Hay {paid} registrados: si cancelás, la devolución se hace por fuera del sitio.</p>}
       <Field
         name="note"
         label="Nota"
         state={state}
         defaultValue={state.values?.note ?? ""}
-        hint="Obligatoria al cancelar y al registrar una respuesta. El cliente la ve en el historial."
+        hint={converted ? "Opcional. El cliente la ve en el historial." : "Obligatoria al cancelar y al registrar una respuesta. El cliente la ve en el historial."}
       />
       <div className="actions">
         {buttons.map((button) => (
@@ -218,5 +225,99 @@ function PaymentFields({ state, initial }: { state: AdminFormState; initial: Pay
         {error("note")}
       </div>
     </>
+  );
+}
+
+const ADDRESS_FIELDS = [
+  { name: "recipient", label: "Quién recibe", max: 120, required: true },
+  { name: "street", label: "Calle", max: 120, required: true },
+  { name: "streetNumber", label: "Altura", max: 10, required: true },
+  { name: "apartment", label: "Piso/depto", max: 20, required: false },
+  { name: "city", label: "Localidad", max: 80, required: true },
+  { name: "postalCode", label: "Código postal", max: 8, required: true },
+  { name: "addressNotes", label: "Indicaciones", max: 200, required: false },
+];
+
+/**
+ * Turns an accepted request into an order. Requests do not collect delivery
+ * data, so staff enter what they agreed with the customer; nothing is assumed.
+ */
+export function ConvertForm({ requestId, version, total, recipient }: { requestId: string; version: number; total: string; recipient: string }) {
+  const [state, action, pending] = useActionState<AdminFormState, FormData>(convertRequestAction, {});
+  const id = useId();
+  // Controlled, so a rejected submit keeps what was chosen and typed.
+  const [values, setValues] = useState<Record<string, string>>({ deliveryMethod: "", shippingCost: "", province: "", recipient });
+  const [confirmed, setConfirmed] = useState(false);
+  const field = (name: string) => ({
+    id: `${id}-${name}`,
+    name,
+    value: values[name] ?? "",
+    onChange: (event: { target: { value: string } }) => setValues((current) => ({ ...current, [name]: event.target.value })),
+    "aria-invalid": Boolean(state.fields?.[name]),
+    "aria-describedby": state.fields?.[name] ? `${id}-${name}-error` : undefined,
+  });
+  const error = (name: string) =>
+    state.fields?.[name] && (
+      <p className="field__error" id={`${id}-${name}-error`}>
+        {state.fields[name]}
+      </p>
+    );
+  return (
+    <form action={action} className="quote-form" noValidate>
+      <Status state={state} />
+      <input type="hidden" name="requestId" value={requestId} />
+      <input type="hidden" name="quoteVersion" value={version} />
+      <p className="muted">
+        El pedido toma el total aceptado ({total}), los datos de contacto y los pagos ya registrados. No usa stock ni vence. Se convierte una sola vez; después la entrega y
+        la cancelación se hacen en el pedido, y los pagos se siguen registrando acá.
+      </p>
+      <div className="field">
+        <label htmlFor={`${id}-deliveryMethod`}>Entrega acordada *</label>
+        <select {...field("deliveryMethod")}>
+          <option value="">Elegí cómo se entrega</option>
+          <option value="pickup">Retiro en el taller</option>
+          <option value="shipping">Envío a domicilio</option>
+        </select>
+        {error("deliveryMethod")}
+      </div>
+      {values.deliveryMethod === "shipping" && (
+        <div className="form-grid">
+          {ADDRESS_FIELDS.map((item) => (
+            <div className="field" key={item.name}>
+              <label htmlFor={`${id}-${item.name}`}>
+                {item.label}
+                {item.required && " *"}
+              </label>
+              <input {...field(item.name)} maxLength={item.max} />
+              {error(item.name)}
+            </div>
+          ))}
+          <div className="field">
+            <label htmlFor={`${id}-province`}>Provincia *</label>
+            <select {...field("province")}>
+              <option value="">Elegí una provincia</option>
+              {PROVINCES.map((province) => (
+                <option key={province}>{province}</option>
+              ))}
+            </select>
+            {error("province")}
+          </div>
+          <div className="field">
+            <label htmlFor={`${id}-shippingCost`}>Envío incluido en el total (ARS) *</label>
+            <input {...field("shippingCost")} inputMode="decimal" />
+            <p className="field__hint">La parte de {total} que corresponde al envío acordado; 0 si no se cobra aparte. No se suma al total.</p>
+            {error("shippingCost")}
+          </div>
+        </div>
+      )}
+      <div className="field field--check">
+        <input id={`${id}-confirm`} name="confirm" type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
+        <label htmlFor={`${id}-confirm`}>Confirmo la conversión: no se puede deshacer.</label>
+        {error("confirm")}
+      </div>
+      <button type="submit" className="btn btn--acid" disabled={pending}>
+        {pending ? "Convirtiendo…" : "Convertir en pedido"}
+      </button>
+    </form>
   );
 }

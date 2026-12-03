@@ -8,7 +8,7 @@ export type AnomalyKind = (typeof ANOMALY_KINDS)[number];
 
 export const ANOMALY_TEXT: Record<AnomalyKind, { label: string; action: string }> = {
   amount_mismatch: { label: "El monto no coincide", action: "Mercado Pago cobró un importe o una moneda distintos al total del pedido. No se aplicó." },
-  double_charge: { label: "Posible doble cobro", action: "El pedido ya estaba pagado y llegó otro pago aprobado. Revisá los dos cobros y devolvé el que sobre." },
+  double_charge: { label: "Posible doble cobro", action: "Llegó un pago aprobado que el pedido no esperaba: ya estaba pagado, o viene de un encargo y se cobra a mano. Revisá los cobros y devolvé el que sobre." },
   paid_cancelled: { label: "Pago de un pedido cancelado", action: "El cliente pagó un pedido cancelado. Coordiná la devolución." },
   paid_without_stock: { label: "Pago sin stock", action: "El pago llegó con la reserva vencida y sin stock. Definí reposición, demora o devolución." },
   refunded: { label: "Pago devuelto", action: "Mercado Pago informa una devolución. El pedido y el stock no cambiaron: revisá la entrega." },
