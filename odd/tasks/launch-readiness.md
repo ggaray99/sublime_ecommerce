@@ -24,7 +24,7 @@ Section numbers (§) point to the verbatim brief in L1, which is the authoritati
 | ID | Specs | Scope | Route | Status | Commit |
 |---|---|---|---|---|---|
 | T1 | S0, S8 | Stage 1: audit and plan | 3 read-only explorers (mapping trigger) + parent spot check | done | this commit |
-| T2 | S1 | Stage 2a: themes admin (migration, repository, UI, form, public filter) | inline | pending | |
+| T2 | S1 | Stage 2a: themes admin (migration, repository, UI, form, public filter) | inline | done (browser QA pending in T10) | `0ef69c9` |
 | T3 | S2 | Stage 2b: customers (internal notes, request history, order links) | inline | pending | |
 | T4 | S3 | Stage 3a: payment integrity bugs (lost confirmation, hidden double charge, anomalies, repeat pay, long note, manual-paid justification) | inline | pending | |
 | T5 | S3 | Stage 3b: order lifecycle (preparing, ready, tracking edit, cancel paid, refund record) | inline | pending | |
@@ -414,3 +414,7 @@ Section numbers (§) point to the verbatim brief in L1, which is the authoritati
 > 11. Y cuando Facu pueda administrar todas esas operaciones desde un único panel.
 >
 > **Prioridad absoluta: funcionalidad, estabilidad, seguridad y lanzamiento. No perfeccionismo ni funcionalidades secundarias.**
+
+- **L2 (2026-12-03):** baseline at `c30aa27`: `npm test` 882/882, lint, tsc OK (after `npm ci`; node_modules was missing). `next build` with `.env.local` fails (old external database without recent tables); with `DATABASE_URL=` it passes. Local QA needs a disposable PostgreSQL (Docker daemon was not running).
+- **L3 (T2, `0ef69c9`):** themes admin. Decisions: rename updates the slug (counter is keyed by id); archive hides from store and new designs; delete only without designs and without numbering history. Categories admin left as is (already complete; UI consistency goes to backlog). Checks: 888/888, lint, tsc, build without DB. Risk: item 1 (additive migration 0029), item 3 (shared theme queries); independent verification pending at feature end.
+- **L4:** T3 and T4 run as two parallel writers (disjoint surfaces; context backstop). Migrations reserved: 0030 customers, 0031 payments.
