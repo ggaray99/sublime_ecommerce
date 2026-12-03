@@ -30,7 +30,7 @@ export type DesignFormValues = {
 };
 
 /** A design theme offered as a checkbox. */
-export type ThemeOption = { id: string; label: string };
+export type ThemeOption = { id: string; label: string; active?: boolean };
 
 /** The colors each kind's base product comes in; kinds without colors are missing. */
 export type KindColorOptions = Partial<Record<MockupKind, GarmentColor[]>>;
@@ -296,6 +296,7 @@ function ThemesField({
             <label key={theme.id} className="design-chip">
               <input name="themes" type="checkbox" value={theme.id} defaultChecked={checked.includes(theme.id)} />
               {theme.label}
+              {theme.active === false && <span className="badge">Archivada</span>}
               {theme.id === numberingTheme?.id && <span className="badge badge--pending">Numeración</span>}
             </label>
           ))}

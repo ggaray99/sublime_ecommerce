@@ -93,8 +93,11 @@ const KIND_ORDER = [...MOCKUP_KINDS];
 const THEME_ORDER = "t.sort_order, t.label, t.slug";
 
 /** A design's themes as JSON in list order (null without themes). Expects the alias d. */
-const themesJson = (fields: string) => `(SELECT json_agg(json_build_object(${fields}) ORDER BY ${THEME_ORDER})
-    FROM design_theme_links l JOIN design_themes t ON t.id = l.theme_id WHERE l.design_id = d.id)`;
+const themesJson = (object: string, filter = "") => `(SELECT json_agg(${object} ORDER BY ${THEME_ORDER})
+    FROM design_theme_links l JOIN design_themes t ON t.id = l.theme_id WHERE l.design_id = d.id ${filter})`;
+
+/** What the store shows: active themes, with their manual position once the list was ordered. */
+const STORE_THEMES = themesJson("json_strip_nulls(json_build_object('slug', t.slug, 'label', t.label, 'order', nullif(t.sort_order, 0)))", "AND t.active");
 
 const SELECT_DESIGNS = `
   SELECT d.id, d.slug, d.name, d.description, d.category_id, c.label AS category_label, d.status,
@@ -103,7 +106,7 @@ const SELECT_DESIGNS = `
          (SELECT json_object_agg(kind, colors) FROM (
             SELECT dc.kind, array_agg(dc.color ORDER BY dc.color) AS colors FROM design_colors dc WHERE dc.design_id = d.id GROUP BY dc.kind
           ) per_kind) AS colors,
-         ${themesJson("'id', t.id, 'slug', t.slug, 'label', t.label")} AS themes,
+         ${themesJson("json_build_object('id', t.id, 'slug', t.slug, 'label', t.label, 'active', t.active)")} AS themes,
          (SELECT count(*) FROM order_items oi WHERE oi.design_id = d.id)::int AS order_count,
          d.name_theme_id, (SELECT nt.label FROM design_themes nt WHERE nt.id = d.name_theme_id) AS name_theme_label,
          d.name_number, d.name_source
@@ -147,6 +150,7 @@ function asAdminError(error: unknown): never {
 }
 
 const THEME_NOT_FOUND = "La temática no existe.";
+const archivedTheme = (label: string) => `La temática «${label}» está archivada: reactivala en Temáticas para usarla.`;
 
 /** The theme ids of an input; callers from before themes send none. A malformed id is an unknown theme. */
 function themeIdsOf(input: DesignInput): string[] {
@@ -201,6 +205,8 @@ export function createDesignRepository(sql: QueryFn) {
     const themeIds = [...new Set([...themeIdsOf(input), nameThemeId])];
     const label = await createNamingRepository(sql).groupLabel("design", nameThemeId);
     if (label === null) throw new AdminDataError("not_found", THEME_NOT_FOUND);
+    const [archived] = await sql.query("SELECT 1 FROM design_themes WHERE id = $1 AND NOT active", [nameThemeId]);
+    if (archived) throw new AdminDataError("conflict", archivedTheme(label));
     const name = nameParams(label, input.nameMode === "custom" ? input.name : null);
     for (let attempt = 1; ; attempt++) {
       try {
@@ -366,7 +372,7 @@ export function createDesignRepository(sql: QueryFn) {
 
     /** Every design theme, in list order. */
     async listThemes(): Promise<DesignTheme[]> {
-      return (await sql.query(`SELECT t.id, t.slug, t.label FROM design_themes t ORDER BY ${THEME_ORDER}`)) as DesignTheme[];
+      return (await sql.query(`SELECT t.id, t.slug, t.label, t.active FROM design_themes t ORDER BY ${THEME_ORDER}`)) as DesignTheme[];
     },
 
     /**
@@ -379,17 +385,21 @@ export function createDesignRepository(sql: QueryFn) {
       if (!parsed.ok) throw new AdminDataError("conflict", parsed.error);
       const [row] = (await sql.query(
         `WITH created AS (
-           INSERT INTO design_themes (slug, label) VALUES ($1, $2) ON CONFLICT (slug) DO NOTHING RETURNING id, slug, label
+           INSERT INTO design_themes (slug, label, sort_order)
+           -- Alphabetical until someone orders the list; after that, new themes go last.
+           SELECT $1, $2, coalesce((SELECT CASE WHEN max(sort_order) > 0 THEN max(sort_order) + 1 ELSE 0 END FROM design_themes), 0)
+           ON CONFLICT (slug) DO NOTHING RETURNING id, slug, label, active
          ), logged AS (
            INSERT INTO audit_logs (actor_auth_user_id, actor_email, action, entity, entity_id, changes)
            SELECT $3, $4, 'design.theme_create', 'design', id::text, jsonb_build_object('label', label, 'slug', slug) FROM created
          )
-         SELECT id, slug, label FROM created`,
+         SELECT id, slug, label, active FROM created`,
         [parsed.slug, parsed.label, actor.authUserId, actor.email],
       )) as DesignTheme[];
       if (row) return row;
       // Already there, maybe created a moment ago by another admin.
-      const [existing] = (await sql.query(`SELECT id, slug, label FROM design_themes WHERE slug = $1`, [parsed.slug])) as DesignTheme[];
+      const [existing] = (await sql.query(`SELECT id, slug, label, active FROM design_themes WHERE slug = $1`, [parsed.slug])) as DesignTheme[];
+      if (!existing.active) throw new AdminDataError("conflict", archivedTheme(existing.label));
       return existing;
     },
 
@@ -488,7 +498,7 @@ export async function listStorefrontDesigns(sql: QueryFn): Promise<StorefrontDes
     `SELECT d.id, d.slug, d.name, d.description, d.category_id, c.label AS category_label,
             d.image_url, d.image_width, d.image_height, d.opaque,
             ${BASES_JSON} AS bases,
-            ${themesJson("'slug', t.slug, 'label', t.label")} AS themes
+            ${STORE_THEMES} AS themes
      FROM designs d
      LEFT JOIN categories c ON c.id = d.category_id
      JOIN design_bases b ON b.design_id = d.id

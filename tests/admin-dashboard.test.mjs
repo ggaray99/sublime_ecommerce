@@ -67,6 +67,7 @@ describe("side menu links", () => {
       "/admin/disenos",
       "/admin/soportes",
       "/admin/categorias",
+      "/admin/tematicas",
       "/admin/portada",
       "/admin/envios",
       "/admin/puntos",

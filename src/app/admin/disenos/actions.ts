@@ -45,7 +45,10 @@ async function readForm(form: FormData, creating: boolean) {
     themes: themes.join(","),
   };
   const repo = getDesignRepository();
-  const [kindColors, themeList] = await Promise.all([repo.listKindColors(), repo.listThemes()]);
+  const [kindColors, allThemes] = await Promise.all([repo.listKindColors(), repo.listThemes()]);
+  // Archived themes cannot be added; a design that already has one keeps it.
+  const kept = creating ? [] : (await repo.getDesign(values.designId ?? "").catch(() => null))?.themeIds ?? [];
+  const themeList = allThemes.filter((theme) => theme.active || kept.includes(theme.id));
   // Only a new design takes a number (odd/tasks/auto-naming.md); editing keeps it.
   const naming = creating ? {} : { nameMode: undefined, nameTheme: undefined };
   const parsed = parseDesignInput({ ...values, kinds, ...colors, themes, ...naming }, kindColors, themeList);

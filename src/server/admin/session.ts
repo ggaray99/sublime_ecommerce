@@ -9,6 +9,7 @@ import { createVariantRepository } from "./variants-repository.ts";
 import { createProductExtrasRepository } from "./product-extras.ts";
 import { createAdminRepository, type Admin, type AdminRepository } from "./repository.ts";
 import { createDesignRepository } from "../designs/repository.ts";
+import { createThemeAdminRepository } from "../designs/themes-admin.ts";
 import { createNamingRepository } from "../naming/repository.ts";
 import { createMockupTemplateRepository } from "../mockups/templates-repository.ts";
 
@@ -25,6 +26,7 @@ export const getApiKeyRepository = () => createApiKeyRepository(getSql());
 export const getVariantRepository = () => createVariantRepository(getSql());
 export const getProductExtrasRepository = () => createProductExtrasRepository(getSql());
 export const getDesignRepository = () => createDesignRepository(getSql());
+export const getThemeAdminRepository = () => createThemeAdminRepository(getSql());
 export const getNamingRepository = () => createNamingRepository(getSql());
 export const getMockupTemplateRepository = () => createMockupTemplateRepository(getSql());
 

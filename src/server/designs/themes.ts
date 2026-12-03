@@ -1,7 +1,7 @@
 import { slugify } from "../admin/validation.ts";
 
 /** A design theme (temática). Separate from the product category; a design can have several. */
-export type DesignTheme = { id: string; slug: string; label: string };
+export type DesignTheme = { id: string; slug: string; label: string; active: boolean };
 
 export const MAX_THEME_LABEL = 60;
 

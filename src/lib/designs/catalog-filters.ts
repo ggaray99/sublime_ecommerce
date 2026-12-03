@@ -31,11 +31,11 @@ export type DesignFilterOptions = {
 /** URL parameter of each filter. */
 const keys = { kind: "producto", color: "color", theme: "tematica" } as const;
 
-/** The products, colors and themes present in the cards: kinds in catalog order, colors as first seen, themes by name. */
+/** The products, colors and themes present in the cards: kinds in catalog order, colors as first seen, themes in their manual order (by name without one). */
 export function designFilterOptions(cards: readonly DesignCardFacets[]): DesignFilterOptions {
   const kinds = new Set<MockupKind>();
   const colors = new Map<string, GarmentColor>();
-  const themes = new Map<string, { slug: string; label: string }>();
+  const themes = new Map<string, { slug: string; label: string; order?: number }>();
   for (const card of cards) {
     for (const base of card.bases) {
       kinds.add(base.kind);
@@ -46,7 +46,9 @@ export function designFilterOptions(cards: readonly DesignCardFacets[]): DesignF
   return {
     kinds: MOCKUP_KINDS.filter((kind) => kinds.has(kind)).map((kind) => ({ value: kind, label: MOCKUP_KIND_LABELS[kind] })),
     colors: [...colors.values()],
-    themes: [...themes.values()].sort((a, b) => a.label.localeCompare(b.label, "es")),
+    themes: [...themes.values()]
+      .sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) || a.label.localeCompare(b.label, "es"))
+      .map(({ slug, label }) => ({ slug, label })),
   };
 }
 

@@ -47,7 +47,7 @@ async function NewDesign() {
               mode="create"
               initial={{ name: "", slug: "", description: "", categoryId: "", kinds: [], colors: {}, themeIds: [] }}
               categories={categories}
-              themes={themes}
+              themes={themes.filter((theme) => theme.active)}
               kindColors={kindColors}
               nextNames={nextNames}
             />

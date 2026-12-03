@@ -91,7 +91,7 @@ async function DesignAdmin({ params, searchParams }: Pick<Props, "params" | "sea
             themeIds: design.themeIds,
           }}
           categories={categories}
-          themes={themes}
+          themes={themes.filter((theme) => theme.active || design.themeIds.includes(theme.id))}
           kindColors={kindColors}
           generatedName={generatedName}
           loadNumber={generatedName}
