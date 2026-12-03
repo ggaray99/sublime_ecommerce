@@ -25,8 +25,8 @@ Section numbers (§) point to the verbatim brief in L1, which is the authoritati
 |---|---|---|---|---|---|
 | T1 | S0, S8 | Stage 1: audit and plan | 3 read-only explorers (mapping trigger) + parent spot check | done | this commit |
 | T2 | S1 | Stage 2a: themes admin (migration, repository, UI, form, public filter) | inline | done (browser QA pending in T10) | `0ef69c9` |
-| T3 | S2 | Stage 2b: customers (internal notes, request history, order links) | inline | pending | |
-| T4 | S3 | Stage 3a: payment integrity bugs (lost confirmation, hidden double charge, anomalies, repeat pay, long note, manual-paid justification) | inline | pending | |
+| T3 | S2 | Stage 2b: customers (internal notes, request history, order links) | delegated (parallel writer) | done, verification pending | `6f86e84` |
+| T4 | S3 | Stage 3a: payment integrity bugs (lost confirmation, hidden double charge, anomalies, repeat pay, long note, manual-paid justification) | delegated (parallel writer) | done, verification pending | `5b97895` |
 | T5 | S3 | Stage 3b: order lifecycle (preparing, ready, tracking edit, cancel paid, refund record) | inline | pending | |
 | T6 | S4 | Stage 3c: Custom Lab (search, pagination, quote versions, balance/payments, finished, conversion, private link) | inline | pending | |
 | T7 | S5 | Stage 4: email system and auth flows, rate limits | inline | pending | |
@@ -418,3 +418,4 @@ Section numbers (§) point to the verbatim brief in L1, which is the authoritati
 - **L2 (2026-12-03):** baseline at `c30aa27`: `npm test` 882/882, lint, tsc OK (after `npm ci`; node_modules was missing). `next build` with `.env.local` fails (old external database without recent tables); with `DATABASE_URL=` it passes. Local QA needs a disposable PostgreSQL (Docker daemon was not running).
 - **L3 (T2, `0ef69c9`):** themes admin. Decisions: rename updates the slug (counter is keyed by id); archive hides from store and new designs; delete only without designs and without numbering history. Categories admin left as is (already complete; UI consistency goes to backlog). Checks: 888/888, lint, tsc, build without DB. Risk: item 1 (additive migration 0029), item 3 (shared theme queries); independent verification pending at feature end.
 - **L4:** T3 and T4 run as two parallel writers (disjoint surfaces; context backstop). Migrations reserved: 0030 customers, 0031 payments.
+- **L5 (T3 `6f86e84`, T4 `5b97895`):** combined tree: `npm test` 928/928, lint, tsc, build without DB OK. T3 risk items 1, 2. T4 risk items 1, 3, 4. Pending: independent verification, browser QA, real-PostgreSQL concurrency. After a deploy the cron re-checks processed payments of the last 30 days without a confirming Mercado Pago event (anomalies expected for manually confirmed orders also charged). Minor: dead "confirm" copy left in `order-actions.tsx`.
