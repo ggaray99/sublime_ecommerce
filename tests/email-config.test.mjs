@@ -131,3 +131,23 @@ describe("email layout", () => {
     assert.ok(html.includes('lang="es-AR"'));
   });
 });
+
+describe("brand logo", () => {
+  it("shows the logo inline and attaches its file, so it needs no public address", async () => {
+    const { renderEmail } = await import("../src/server/email/layout.ts");
+    const { html, text } = renderEmail({ heading: "Hola", blocks: [], footer: "Sublime" });
+    assert.match(html, /<img src="cid:sublime-logo"[^>]*alt="Sublime"/);
+    assert.ok(!text.includes("cid:"));
+    const calls = [];
+    const transport = createResendTransport("test-key-not-real", async (url, init) => {
+      calls.push(JSON.parse(init.body));
+      return Response.json({ id: "1" });
+    });
+    await transport.send({ from: "a@example.com", to: "b@example.com", subject: "x", html, text, idempotencyKey: "logo:1" });
+    await transport.send({ from: "a@example.com", to: "b@example.com", subject: "x", html: "<p>sin logo</p>", text, idempotencyKey: "logo:2" });
+    const [attachment] = calls[0].attachments;
+    assert.deepEqual([attachment.content_id, attachment.content_type, attachment.filename], ["sublime-logo", "image/png", "sublime.png"]);
+    assert.equal(Buffer.from(attachment.content, "base64").subarray(1, 4).toString(), "PNG");
+    assert.equal(calls[1].attachments, undefined);
+  });
+});

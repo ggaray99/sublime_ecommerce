@@ -4,6 +4,7 @@
  * Errors and log lines never carry recipients, bodies or links.
  */
 import type { EmailConfig } from "./config.ts";
+import { logoAttachments } from "./logo.ts";
 
 export type OutgoingEmail = {
   from: string;
@@ -61,6 +62,7 @@ export function createResendTransport(apiKey: string, fetchImpl: typeof fetch = 
             html: message.html,
             text: message.text,
             headers: message.headers,
+            attachments: logoAttachments(message.html),
           }),
           signal: AbortSignal.timeout(10_000),
         });

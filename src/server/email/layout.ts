@@ -1,4 +1,6 @@
 /** One layout for every email: HTML for mail clients and a plain text twin. */
+import { LOGO_CID } from "./logo.ts";
+
 export type EmailBlock =
   | { text: string }
   | { items: string[] }
@@ -42,7 +44,7 @@ export function renderEmail(content: EmailContent): { html: string; text: string
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(content.heading)}</title></head>
 <body style="margin:0;background:#f2f2f0;color:#111111;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5">
 <div style="max-width:560px;margin:0 auto;padding:24px 16px">
-<p style="margin:0 0 12px;font-weight:bold;letter-spacing:2px">SUBLIME</p>
+<p style="margin:0 0 12px"><img src="cid:${LOGO_CID}" width="160" height="45" alt="Sublime" style="display:block;border:0;font-weight:bold;letter-spacing:2px"></p>
 <div style="background:#ffffff;border-radius:10px;padding:24px">
 <h1 style="margin:0 0 16px;font-size:20px;line-height:1.3">${escapeHtml(content.heading)}</h1>
 ${content.blocks.map(blockHtml).join("\n")}
