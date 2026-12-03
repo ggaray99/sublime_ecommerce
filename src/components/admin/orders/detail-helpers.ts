@@ -129,13 +129,33 @@ export type OrderActionOption = { intent: OrderIntent; label: string };
 const CANCEL: OrderActionOption = { intent: "cancel", label: "Cancelar pedido" };
 const FULFILL: OrderActionOption = { intent: "fulfill", label: "Marcar entregado" };
 
-/** The actions each status allows (same as the repository's transitions); shipping orders go out with tracking before being delivered. */
+/** "Confirmar pago" by hand has its own dialog (manual-payment-action.tsx); null when the status does not allow it. */
+export function manualPaymentCopy(status: OrderStatus, code: string): { label: string; title: string; description: string } | null {
+  if (status === "pending_payment") {
+    return {
+      label: "Confirmar pago",
+      title: `¿Confirmar el pago de ${code}?`,
+      description: "La reserva de stock pasa a ser una venta y el pedido queda pagado, listo para enviar o retirar.",
+    };
+  }
+  if (status === "expired") {
+    return {
+      label: "Confirmar pago tardío",
+      title: `¿Confirmar el pago tardío de ${code}?`,
+      description: "La reserva ya venció. Si todavía hay stock, se toma y el pedido queda pagado; si no alcanza, el pedido queda en revisión para resolverlo con el cliente.",
+    };
+  }
+  return null;
+}
+
+/**
+ * The other actions each status allows (same as the repository's transitions);
+ * shipping orders go out with tracking before being delivered.
+ */
 export function orderActionsFor(status: OrderStatus, method: DeliveryMethod): OrderActionOption[] {
   switch (status) {
     case "pending_payment":
-      return [{ intent: "confirm", label: "Confirmar pago" }, CANCEL];
     case "expired":
-      return [{ intent: "confirm", label: "Confirmar pago tardío" }, CANCEL];
     case "needs_review":
       return [CANCEL];
     case "paid":

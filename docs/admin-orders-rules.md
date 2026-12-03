@@ -93,3 +93,35 @@ The three rules below were pending from the orders redesign (`docs/admin-orders-
 - **Not included:**
   - Encargo events (`custom_request_events`) in Actividad.
   - The Inicio dashboard's "Actividad reciente", which still reads `audit_logs` only.
+
+# Payment integrity (launch readiness, 2026-12-03)
+
+## 4. A paid payment is never lost
+
+- The webhook saves the payment before confirming the order. If the confirmation fails, the cron (`/api/internal/outbox`) asks Mercado Pago again about paid payments of the last 30 days that neither confirmed their order nor were flagged as an anomaly.
+- Confirming stays a single statement, so a retry or a repeated notice never sells stock twice.
+
+## 5. Payment anomalies
+
+Money that needs a person is stored in `payment_anomalies` (migration 0031), one row per payment and kind:
+
+| Kind | When |
+| --- | --- |
+| `amount_mismatch` | Paid amount or currency differs from the order total. Never applied |
+| `double_charge` | Approved payment for an order that something else (another payment or a manual confirmation) already moved |
+| `paid_cancelled` | Approved payment for a cancelled order |
+| `paid_without_stock` | Late payment that left the order in review |
+| `refunded`, `charged_back` | Reported for an order that had been paid. The order and its stock do not change |
+
+- They show in the order detail ("Problemas de pago"). Resolving one requires a note and writes `order.anomaly_resolved` in `audit_logs`; it changes no order, payment or stock.
+- Webhook retries only refresh `last_seen_at`: a resolved anomaly stays resolved.
+- `createAnomalyRepository(sql).listOpen()` and `.countOpen()` are there for the dashboard.
+
+## 6. Manual "Confirmar pago"
+
+- Requires the payment method and a justification (up to 240 characters); the reference is optional (up to 80). All three are written in the order history.
+- Mercado Pago confirms as the `mercadopago` actor with the payment id in the note.
+
+## 7. Paying again
+
+The order page offers no new payment while the store has a received payment not yet applied, or right after Mercado Pago returns the customer with `status=approved`, `in_process` or `pending`. The return URL never marks anything as paid.

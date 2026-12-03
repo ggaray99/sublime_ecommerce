@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { OrderActions } from "@/components/admin/order-actions";
+import { OrderAnomaliesCard } from "@/components/admin/orders/anomalies-card";
 import {
   ArgentinaTime,
   OrderCustomerCard,
@@ -12,6 +13,7 @@ import {
   OrderProductsCard,
 } from "@/components/admin/orders/detail-cards";
 import styles from "@/components/admin/orders/detail.module.css";
+import { ManualPaymentAction } from "@/components/admin/orders/manual-payment-action";
 import { AdminUnavailable } from "@/components/admin/shared";
 import { Badge, Breadcrumbs, Card, PageHeader, Skeleton, SkeletonBlock, SkeletonText, Stack, VisuallyHidden } from "@/components/admin/ui";
 import { loadOrderMockups } from "@/components/orders/order-view";
@@ -21,6 +23,7 @@ import { listOrderPayments } from "@/server/orders/payments-view";
 import { OrderError, orderNumber } from "@/server/orders/repository";
 import { getOrderRepository } from "@/server/orders/session";
 import { DELIVERY_STATE, orderDeliveryState, orderPaymentState, PAYMENT_STATE } from "@/server/orders/status-view";
+import { createAnomalyRepository } from "@/server/payments/anomalies";
 
 export const metadata: Metadata = {
   title: "Pedido · Administración",
@@ -43,7 +46,11 @@ async function OrderAdmin({ params }: Pick<Props, "params">) {
     if (error instanceof OrderError && error.code === "not_found") notFound();
     throw error;
   });
-  const [mockups, payments] = await Promise.all([loadOrderMockups(order, repo), listOrderPayments(getSql(), order.id)]);
+  const [mockups, payments, anomalies] = await Promise.all([
+    loadOrderMockups(order, repo),
+    listOrderPayments(getSql(), order.id),
+    createAnomalyRepository(getSql()).listForOrder(order.id),
+  ]);
 
   const code = orderNumber(order);
   const payment = PAYMENT_STATE[orderPaymentState(order.status)];
@@ -68,6 +75,7 @@ async function OrderAdmin({ params }: Pick<Props, "params">) {
                 {delivery.label}
               </Badge>
             )}
+            {anomalies.some((anomaly) => !anomaly.resolvedAt) && <Badge tone="critical">Problema de pago</Badge>}
             <span className={styles.headerDate}>
               <ArgentinaTime date={order.createdAt} />
             </span>
@@ -77,6 +85,7 @@ async function OrderAdmin({ params }: Pick<Props, "params">) {
 
       <div className={styles.layout}>
         <div className={styles.main}>
+          <OrderAnomaliesCard anomalies={anomalies} />
           <OrderProductsCard order={order} mockups={mockups} />
           <OrderDeliveryCard order={order} />
           <OrderHistoryCard order={order} />
@@ -84,7 +93,10 @@ async function OrderAdmin({ params }: Pick<Props, "params">) {
 
         <div className={styles.side}>
           <Card section id="acciones" title="Acciones">
-            <OrderActions orderId={order.id} code={code} status={order.status} shipping={order.delivery.method === "shipping"} />
+            <div className={styles.actionsBody}>
+              <ManualPaymentAction orderId={order.id} code={code} status={order.status} />
+              <OrderActions orderId={order.id} code={code} status={order.status} shipping={order.delivery.method === "shipping"} />
+            </div>
           </Card>
           <OrderPaymentCard order={order} payments={payments} />
           <OrderCustomerCard order={order} />

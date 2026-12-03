@@ -31,6 +31,7 @@ function deps({ token = "APP_USR-seller", checkout = { id: "ORDTST01", checkoutU
       started.push([mercadoPagoOrderId, orderId]);
     },
     accessToken: async () => token,
+    hasPaid: async () => false,
     client: {
       async createCheckoutOrder(accessToken, input) {
         calls.push({ accessToken, input });

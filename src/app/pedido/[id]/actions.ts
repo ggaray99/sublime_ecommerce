@@ -38,6 +38,7 @@ export async function payWithMercadoPagoAction(form: FormData): Promise<void> {
     {
       accessToken: () => sellerAccessToken(mercadoPago.accounts, mercadoPago.client, mercadoPago.config.serverAccessToken),
       client: mercadoPago.client,
+      hasPaid: () => createPaymentRepository(getSql()).hasPaid(order.id),
       recordStarted: async (mercadoPagoOrderId, orderId) => createPaymentRepository(getSql()).recordStarted(mercadoPagoOrderId, orderId),
     },
     order,

@@ -11,7 +11,10 @@ import { orderNumber, type OrderDetail } from "@/server/orders/repository";
 import { getOrderRepository, ordersAvailable } from "@/server/orders/session";
 import { SubmitButton } from "@/components/submit-button";
 import { canPayOnline } from "@/server/payments/checkout";
+import { PAYMENT_RECEIVED, paymentReturnView, type PaymentNotice } from "@/server/payments/return-view";
 import { onlinePaymentsAvailable } from "@/server/payments/session";
+import { createPaymentRepository } from "@/server/payments/webhook";
+import { getSql } from "@/server/db/client";
 import { payWithMercadoPagoAction } from "./actions";
 
 export const metadata: Metadata = {
@@ -22,21 +25,12 @@ export const metadata: Metadata = {
 };
 
 type Props = PageProps<"/pedido/[id]">;
-type Notice = { ok: boolean; text: string };
 
-const PAYMENT_NOTICES: Record<string, Notice> = {
+const PAYMENT_NOTICES: Record<string, PaymentNotice> = {
+  confirming: { ok: true, text: PAYMENT_RECEIVED },
   not_payable: { ok: false, text: "Este pedido ya no se puede pagar online (ya se pagó, venció o se coordina por transferencia)." },
   not_connected: { ok: false, text: "El pago online no está disponible en este momento. Te vamos a escribir para coordinar el pago." },
   unavailable: { ok: false, text: "No pudimos abrir Mercado Pago. Probá de nuevo en unos segundos." },
-};
-
-/** Mercado Pago's return (back_urls): the webhook confirms the order, usually within seconds. */
-const RETURN_NOTICES: Record<string, Notice> = {
-  approved: { ok: true, text: "Mercado Pago aprobó tu pago. Estamos confirmando el pedido: actualizá la página en unos segundos." },
-  in_process: { ok: true, text: "Tu pago está en revisión en Mercado Pago. Te avisamos apenas se acredite." },
-  pending: { ok: true, text: "Tu pago quedó pendiente en Mercado Pago. Te avisamos apenas se acredite." },
-  rejected: { ok: false, text: "Mercado Pago rechazó el pago. Podés intentarlo de nuevo con otro medio." },
-  null: { ok: false, text: "No se completó el pago. Podés intentarlo de nuevo antes de que venza la reserva." },
 };
 
 /**
@@ -60,9 +54,18 @@ async function OrderPage({ params, searchParams }: Pick<Props, "params" | "searc
   if (!order) notFound();
   const mockups = await loadOrderMockups(order, repo);
 
-  const payOnline = canPayOnline(order) && (await onlinePaymentsAvailable());
-  // ?pago= from the pay action; ?status= when Mercado Pago sends the customer back.
-  const paymentNotice = PAYMENT_NOTICES[String(query.pago ?? "")] ?? (order.status === "pending_payment" ? RETURN_NOTICES[String(query.status ?? "")] : undefined);
+  const payable = canPayOnline(order) && (await onlinePaymentsAvailable());
+  // ?status= when Mercado Pago sends the customer back; ?pago= from the pay action.
+  const view = paymentReturnView({
+    orderStatus: order.status,
+    returnStatus: typeof query.status === "string" ? query.status : undefined,
+    hasPaid: order.status === "pending_payment" && (await createPaymentRepository(getSql()).hasPaid(order.id)),
+    payable,
+  });
+  const payOnline = view.showPay;
+  const paymentNotice = PAYMENT_NOTICES[String(query.pago ?? "")] ?? view.notice;
+  // The same page again, keeping what Mercado Pago sent back: reloading must not offer a second payment.
+  const reload = `/pedido/${order.id}?${new URLSearchParams(Object.entries(query).filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[0] !== "nuevo"))}`;
 
   return (
     <div className="account">
@@ -74,7 +77,17 @@ async function OrderPage({ params, searchParams }: Pick<Props, "params" | "searc
             {paymentNotice.text}
           </p>
         )}
-        {order.status === "pending_payment" && (
+        {order.status === "pending_payment" && view.confirming && (
+          <div className="panel panel--muted" role="status">
+            <p>
+              <strong>Estamos confirmando el pago.</strong> Si en unos minutos el pedido sigue pendiente, escribinos antes de volver a pagar.
+            </p>
+            <p>
+              <a href={reload}>Actualizar el estado</a>
+            </p>
+          </div>
+        )}
+        {order.status === "pending_payment" && !view.confirming && (
           <div className="panel panel--muted" role="status">
             <p>
               <strong>Reservamos el stock hasta las {argentinaTime(order.expiresAt).split(" ")[1]} (hora de Argentina).</strong>{" "}

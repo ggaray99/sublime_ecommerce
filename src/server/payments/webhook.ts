@@ -1,12 +1,15 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { QueryFn } from "../db/client.ts";
-import { OrderError, orderTotalMinor, type OrderRepository } from "../orders/repository.ts";
+import { OrderError, orderTotalMinor, type Order, type OrderRepository, type OrderStatus } from "../orders/repository.ts";
+import type { AnomalyKind } from "./anomalies.ts";
 import type { MercadoPagoOrder } from "./mercadopago.ts";
 
 /** Orders API: every transaction processed, i.e. the order is paid. */
 const PAID = "processed";
 /** Mercado Pago order states that never change into a payment. */
 const FINAL = [PAID, "canceled", "expired", "refunded", "charged_back", "not_found"];
+/** The history note of a confirmation made by a Mercado Pago payment: it says which one paid. */
+const confirmationNote = (paymentId: string) => `Mercado Pago, pago ${paymentId}.`;
 
 /**
  * Mercado Pago's x-signature ("ts=…,v1=…"): HMAC-SHA256 (hex) with the
@@ -58,18 +61,29 @@ export function createPaymentRepository(sql: QueryFn) {
     },
 
     /**
-     * Checkouts to ask Mercado Pago about because no notice settled them: unfinished,
-     * quiet for a few minutes (a notice normally arrives in seconds), started in the
-     * last day, and for an order still awaiting payment (an expired one may pay late).
+     * Payments to ask Mercado Pago about, quiet for a few minutes (a notice normally
+     * arrives in seconds):
+     * - unfinished checkouts started in the last day, for an order still awaiting
+     *   payment (an expired one may pay late);
+     * - paid ones of the last 30 days that neither confirmed their order nor were
+     *   flagged as an anomaly: the confirmation failed and must not be lost.
      */
     async awaitingCheck(limit: number): Promise<string[]> {
       const rows = await sql.query(
         `SELECT p.external_id FROM payments p JOIN orders o ON o.id = p.order_id
          WHERE p.provider = 'mercadopago'
-           AND p.status NOT IN (${FINAL.map((_, index) => `$${index + 2}`).join(", ")})
-           AND o.status IN ('pending_payment', 'expired')
            AND p.updated_at < now() - interval '2 minutes'
-           AND p.created_at > now() - interval '24 hours'
+           AND (
+             (p.status NOT IN (${FINAL.map((_, index) => `$${index + 2}`).join(", ")})
+               AND o.status IN ('pending_payment', 'expired')
+               AND p.created_at > now() - interval '24 hours')
+             OR
+             (p.status = $2
+               AND p.created_at > now() - interval '30 days'
+               AND NOT EXISTS (SELECT 1 FROM payment_anomalies a WHERE a.provider = p.provider AND a.external_id = p.external_id)
+               AND NOT EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = p.order_id AND e.actor = 'mercadopago'
+                                 AND e.to_status = 'paid' AND strpos(e.note, 'Mercado Pago, pago ' || p.external_id || '.') > 0))
+           )
          ORDER BY p.updated_at
          LIMIT $1`,
         [limit, ...FINAL],
@@ -77,21 +91,37 @@ export function createPaymentRepository(sql: QueryFn) {
       return (rows as { external_id: string }[]).map((row) => row.external_id);
     },
 
-    /** A check that failed: waits for the next quiet window; "not_found" stops the checks. */
+    /** A check that failed: waits for the next quiet window; "not_found" stops the checks, but never erases a paid state. */
     async markChecked(externalId: string, status?: "not_found"): Promise<void> {
       await sql.query(
-        "UPDATE payments SET status = coalesce($2, status), updated_at = now() WHERE provider = 'mercadopago' AND external_id = $1",
-        [externalId, status ?? null],
+        "UPDATE payments SET status = CASE WHEN status = $3 THEN status ELSE coalesce($2, status) END, updated_at = now() WHERE provider = 'mercadopago' AND external_id = $1",
+        [externalId, status ?? null, PAID],
       );
     },
 
-    /** Another paid Mercado Pago order for the same store order: the customer was charged twice. */
-    async hasOtherApproved(orderId: string, paymentId: string): Promise<boolean> {
+    /** Whether this payment is the one that moved the order (to paid, or to review for lack of stock). */
+    async movedOrder(orderId: string, paymentId: string): Promise<boolean> {
       const rows = await sql.query(
-        "SELECT 1 FROM payments WHERE provider = 'mercadopago' AND order_id = $1 AND external_id <> $2 AND status = $3 LIMIT 1",
-        [orderId, paymentId, PAID],
+        "SELECT 1 FROM order_events WHERE order_id = $1 AND actor = $2 AND to_status IN ('paid', 'needs_review') AND strpos(note, $3) > 0 LIMIT 1",
+        [orderId, MERCADOPAGO_ACTOR, confirmationNote(paymentId)],
       );
       return rows.length > 0;
+    },
+
+    /** Money received for this order that no one gave back, whatever happened to the order. */
+    async hasPaid(orderId: string): Promise<boolean> {
+      const rows = await sql.query("SELECT 1 FROM payments WHERE provider = 'mercadopago' AND order_id = $1 AND status = $2 LIMIT 1", [orderId, PAID]);
+      return rows.length > 0;
+    },
+
+    /** Keeps a problem for a person to resolve. A repeated notice only refreshes it: a resolved one stays resolved. */
+    async flag(payment: MercadoPagoOrder, orderId: string, kind: AnomalyKind): Promise<void> {
+      await sql.query(
+        `INSERT INTO payment_anomalies (order_id, provider, external_id, kind, amount_minor, currency)
+         VALUES ($1, 'mercadopago', $2, $3, $4, $5)
+         ON CONFLICT (provider, external_id, kind) DO UPDATE SET last_seen_at = now()`,
+        [orderId, payment.id, kind, payment.paidAmountMinor, payment.currency.slice(0, 3)],
+      );
     },
   };
 }
@@ -100,50 +130,81 @@ export type PaymentRepository = ReturnType<typeof createPaymentRepository>;
 
 /**
  * - paid / needs_review: the order moved (needs_review = late payment without stock).
- * - duplicate: already confirmed (repeated webhook or two at once).
+ * - duplicate: this same payment already confirmed the order (repeated webhook or two at once).
  * - recorded: not paid yet (created, action required, failed, expired…): the order waits.
  * - mismatch: paid but the amount or currency differs from the order. Never applied.
- * - conflict: paid for a cancelled or under-review order, or a second paid Mercado Pago
- *   order for an order already paid (double charge): needs a person (refund?).
+ * - conflict: money that needs a person: paid for a cancelled or under-review order, a
+ *   payment for an order something else already paid (double charge), or a refund or
+ *   chargeback of a paid order.
  * - ignored: the reference is not one of our orders.
+ *
+ * mismatch, conflict and needs_review leave a payment anomaly (anomalies.ts).
  */
 export type ReconcileOutcome = "paid" | "needs_review" | "duplicate" | "recorded" | "mismatch" | "conflict" | "ignored";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const MERCADOPAGO_ACTOR = "mercadopago";
+/** Orders that had money: a refund or chargeback of them is a problem to look at. */
+const HAD_PAYMENT: readonly OrderStatus[] = ["paid", "shipped", "fulfilled", "needs_review"];
+const awaitsPayment = (status: OrderStatus) => status === "pending_payment" || status === "expired";
+
+type ReconcileDeps = { getOrder: (id: string) => Promise<MercadoPagoOrder>; orders: OrderRepository; payments: PaymentRepository };
+
+async function flag(deps: ReconcileDeps, payment: MercadoPagoOrder, orderId: string, kind: AnomalyKind): Promise<void> {
+  console.error(`[mercadopago] Mercado Pago order ${payment.id}, store order ${orderId}: anomaly ${kind}`);
+  await deps.payments.flag(payment, orderId, kind);
+}
+
+/** A paid payment for an order that no longer awaits payment. */
+async function settledOrder(deps: ReconcileDeps, payment: MercadoPagoOrder, order: Order): Promise<ReconcileOutcome> {
+  const own = await deps.payments.movedOrder(order.id, payment.id);
+  if (order.status === "cancelled") {
+    await flag(deps, payment, order.id, "paid_cancelled");
+    return "conflict";
+  }
+  if (own && order.status !== "needs_review") return "duplicate";
+  await flag(deps, payment, order.id, own ? "paid_without_stock" : "double_charge");
+  return "conflict";
+}
 
 /** Applies one Mercado Pago order, always fetched from the API (the notification body is never trusted). */
-export async function reconcilePayment(
-  deps: { getOrder: (id: string) => Promise<MercadoPagoOrder>; orders: OrderRepository; payments: PaymentRepository },
-  mercadoPagoOrderId: string,
-): Promise<ReconcileOutcome> {
+export async function reconcilePayment(deps: ReconcileDeps, mercadoPagoOrderId: string): Promise<ReconcileOutcome> {
   const payment = await deps.getOrder(mercadoPagoOrderId);
   if (!UUID.test(payment.externalReference)) return "ignored";
-  const order = await deps.orders.getOrder(payment.externalReference).catch(() => null);
+  // Only a missing order is ignored: a database failure must be retried, never swallowed.
+  const order = await deps.orders.getOrder(payment.externalReference).catch((error: unknown) => {
+    if (error instanceof OrderError && error.code === "not_found") return null;
+    throw error;
+  });
   if (!order) return "ignored";
 
-  await deps.payments.record(payment, order.id);
-  if (payment.status !== PAID) return "recorded";
-  if (payment.currency !== "ARS" || payment.paidAmountMinor !== orderTotalMinor(order)) {
-    console.error(`[mercadopago] Mercado Pago order ${payment.id} does not match order ${order.id} (amount or currency): not applied`);
+  // Anomalies are saved before the payment state: if saving fails, the notice is retried.
+  if ((payment.status === "refunded" || payment.status === "charged_back") && HAD_PAYMENT.includes(order.status)) {
+    await flag(deps, payment, order.id, payment.status);
+    await deps.payments.record(payment, order.id);
+    return "conflict";
+  }
+  if (payment.status === PAID && (payment.currency !== "ARS" || payment.paidAmountMinor !== orderTotalMinor(order))) {
+    await flag(deps, payment, order.id, "amount_mismatch");
+    await deps.payments.record(payment, order.id);
     return "mismatch";
   }
-  if (order.status !== "pending_payment" && order.status !== "expired") {
-    if (order.status === "cancelled" || order.status === "needs_review") {
-      console.error(`[mercadopago] paid Mercado Pago order ${payment.id} for ${order.status} order ${order.id}: review and refund if needed`);
-      return "conflict";
-    }
-    if (await deps.payments.hasOtherApproved(order.id, payment.id)) {
-      console.error(`[mercadopago] second paid Mercado Pago order ${payment.id} for paid order ${order.id}: refund one of them`);
-      return "conflict";
-    }
-    return "duplicate";
-  }
+  // Saved before confirming: if the confirmation fails, the periodic check finds it.
+  await deps.payments.record(payment, order.id);
+  if (payment.status !== PAID) return "recorded";
+  if (!awaitsPayment(order.status)) return settledOrder(deps, payment, order);
+
+  let status: OrderStatus;
   try {
-    return (await deps.orders.confirmPayment(MERCADOPAGO_ACTOR, order.id, `Mercado Pago, pago ${payment.id}.`)) === "paid" ? "paid" : "needs_review";
+    status = await deps.orders.confirmPayment(MERCADOPAGO_ACTOR, order.id, confirmationNote(payment.id));
   } catch (error) {
-    // Another notification confirmed it between the read and the update.
-    if (error instanceof OrderError && error.code === "invalid_transition") return "duplicate";
-    throw error;
+    if (!(error instanceof OrderError) || error.code !== "invalid_transition") throw error;
+    // The order changed meanwhile (this notice twice, another payment, a cancel): look again.
+    const current = await deps.orders.getOrder(order.id);
+    if (awaitsPayment(current.status)) throw error;
+    return settledOrder(deps, payment, current);
   }
+  if (status === "paid") return "paid";
+  await flag(deps, payment, order.id, "paid_without_stock");
+  return "needs_review";
 }

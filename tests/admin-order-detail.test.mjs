@@ -11,6 +11,7 @@ import {
   actorLabel,
   argentinaDateTime,
   lineOptionsText,
+  manualPaymentCopy,
   mercadoPagoStatusLabel,
   orderActionsFor,
   orderTimelineEntries,
@@ -128,8 +129,12 @@ describe("order actions", () => {
   // Same availability as the previous OrderActions (existing behavior kept).
   it("offers the same actions per status and delivery method as before", () => {
     const intents = (status, method) => orderActionsFor(status, method).map((action) => `${action.intent}:${action.label}`);
-    assert.deepEqual(intents("pending_payment", "shipping"), ["confirm:Confirmar pago", "cancel:Cancelar pedido"]);
-    assert.deepEqual(intents("expired", "pickup"), ["confirm:Confirmar pago tardío", "cancel:Cancelar pedido"]);
+    // Confirming a payment by hand has its own dialog, which asks how and why.
+    assert.deepEqual(intents("pending_payment", "shipping"), ["cancel:Cancelar pedido"]);
+    assert.deepEqual(intents("expired", "pickup"), ["cancel:Cancelar pedido"]);
+    assert.equal(manualPaymentCopy("pending_payment", "SUB-1001").label, "Confirmar pago");
+    assert.equal(manualPaymentCopy("expired", "SUB-1001").label, "Confirmar pago tardío");
+    for (const closed of ["paid", "shipped", "fulfilled", "cancelled", "needs_review"]) assert.equal(manualPaymentCopy(closed, "SUB-1001"), null);
     assert.deepEqual(intents("needs_review", "shipping"), ["cancel:Cancelar pedido"]);
     assert.deepEqual(intents("paid", "shipping"), ["ship:Marcar enviado"]);
     assert.deepEqual(intents("paid", "pickup"), ["fulfill:Marcar entregado"]);

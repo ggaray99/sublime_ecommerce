@@ -1,9 +1,12 @@
 "use server";
 
 import { revalidatePath, updateTag } from "next/cache";
-import { requireAdmin, type AdminFormState } from "@/server/admin/guard";
+import { dataError, formValues, requireAdmin, type AdminFormState } from "@/server/admin/guard";
+import { getSql } from "@/server/db/client";
+import { confirmManualPayment } from "@/server/orders/manual-payment";
 import { OrderError } from "@/server/orders/repository";
 import { getOrderRepository } from "@/server/orders/session";
+import { createAnomalyRepository } from "@/server/payments/anomalies";
 import { CATALOG_TAG } from "@/server/storefront";
 
 const ACTIONS = ["confirm", "cancel", "ship", "fulfill"] as const;
@@ -21,8 +24,10 @@ export async function orderAction(_state: AdminFormState, form: FormData): Promi
   let ok: string;
   try {
     if (intent === "confirm") {
-      const status = await orders.confirmPayment(admin.email, orderId, note);
-      ok = status === "paid" ? "Pago confirmado: el stock reservado pasó a venta." : "Pago tardío sin stock suficiente: el pedido quedó en revisión.";
+      const values = formValues(form);
+      const result = await confirmManualPayment(orders, admin.email, orderId, values);
+      if (!result.ok) return { fields: result.fields };
+      ok = result.status === "paid" ? "Pago confirmado: el stock reservado pasó a venta." : "Pago tardío sin stock suficiente: el pedido quedó en revisión.";
     } else if (intent === "ship") {
       const carrier = String(form.get("carrier") ?? "").trim().slice(0, 60);
       const code = String(form.get("trackingCode") ?? "").trim().slice(0, 80);
@@ -47,4 +52,19 @@ export async function orderAction(_state: AdminFormState, form: FormData): Promi
   revalidatePath("/admin/pedidos");
   revalidatePath(`/admin/pedidos/${orderId}`);
   return { ok };
+}
+
+/** Closes a payment anomaly with a note of what was done. Changes no order, payment or stock. */
+export async function resolveAnomalyAction(_state: AdminFormState, form: FormData): Promise<AdminFormState> {
+  const admin = await requireAdmin();
+  const values = formValues(form);
+  const orderId = values.orderId ?? "";
+  try {
+    await createAnomalyRepository(getSql()).resolve(admin, orderId, values.anomalyId ?? "", values.note ?? "");
+  } catch (error) {
+    return dataError(error, values);
+  }
+  revalidatePath("/admin", "layout");
+  revalidatePath(`/admin/pedidos/${orderId}`);
+  return { ok: "Anomalía marcada como resuelta." };
 }

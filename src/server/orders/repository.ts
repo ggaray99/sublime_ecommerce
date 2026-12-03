@@ -161,6 +161,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const pgCode = (error: unknown) => (error as { code?: string } | null)?.code;
 const pgConstraint = (error: unknown) => (error as { constraint?: string } | null)?.constraint ?? "";
 
+/** order_events.note holds 500 characters: a longer note is cut, never an error. */
+const HISTORY_NOTE_MAX = 500;
+const historyNote = (note: string) => Array.from(note).slice(0, HISTORY_NOTE_MAX).join("");
+
 /** What the customer pays: products − discounts + shipping. */
 export const orderTotalMinor = (order: Pick<Order, "subtotalMinor" | "discountMinor" | "shippingMinor">) =>
   order.subtotalMinor - order.discountMinor + (order.shippingMinor ?? 0);
@@ -564,7 +568,7 @@ export function createOrderRepository(sql: QueryFn) {
            paid AS (UPDATE orders SET status = 'paid', updated_at = now() WHERE id = (SELECT id FROM open_order) AND status = 'pending_payment' RETURNING id),
            history AS (${event("$2", "pending_payment", "paid", "$3")} FROM paid)
            SELECT id FROM paid`,
-          [id, actor, note || "Pago confirmado."],
+          [id, actor, historyNote(note || "Pago confirmado.")],
           "El pedido ya no está pendiente de pago.",
           );
           return "paid";
@@ -598,17 +602,18 @@ export function createOrderRepository(sql: QueryFn) {
              paid AS (UPDATE orders SET status = 'paid', updated_at = now() WHERE id = (SELECT id FROM late) AND status = 'expired' RETURNING id),
              history AS (${event("$2", "expired", "paid", "$3")} FROM paid)
              SELECT id FROM paid`,
-            [id, actor, `Pago tardío confirmado; había stock disponible. ${note}`.trim()],
+            [id, actor, historyNote(`Pago tardío confirmado; había stock disponible. ${note}`.trim())],
             "El pedido ya no está vencido.",
           );
           return "paid";
         } catch (error) {
-          if (pgCode(error) !== "23514") throw error;
+          // Only the inventory checks mean "no stock": anything else is a real failure.
+          if (pgCode(error) !== "23514" || !pgConstraint(error).startsWith("inventory")) throw error;
           await transition(
             id,
             `WITH review AS (UPDATE orders SET status = 'needs_review', updated_at = now() WHERE id = $1 AND status = 'expired' RETURNING id)
              ${event("$2", "expired", "needs_review", "$3")} FROM review RETURNING order_id AS id`,
-            [id, actor, `Pago tardío sin stock suficiente: definir reposición, demora o devolución. ${note}`.trim()],
+            [id, actor, historyNote(`Pago tardío sin stock suficiente: definir reposición, demora o devolución. ${note}`.trim())],
             "El pedido ya no está vencido.",
           );
           return "needs_review";

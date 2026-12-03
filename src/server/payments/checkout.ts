@@ -16,7 +16,7 @@ export function canPayOnline(order: PayableOrder, now = new Date()): boolean {
   return !(order.delivery.method === "shipping" && order.shippingMinor === null);
 }
 
-export type CheckoutStart = { ok: true; url: string } | { ok: false; reason: "not_payable" | "not_connected" | "unavailable" };
+export type CheckoutStart = { ok: true; url: string } | { ok: false; reason: "not_payable" | "confirming" | "not_connected" | "unavailable" };
 
 /**
  * "Pagar con Mercado Pago": a Checkout Pro order (Orders API) for the order total
@@ -26,6 +26,8 @@ export async function startMercadoPagoCheckout(
   deps: {
     accessToken: () => Promise<string | null>;
     client: Pick<MercadoPagoClient, "createCheckoutOrder">;
+    /** A payment of this order was already received and not yet applied: never charge twice. */
+    hasPaid: () => Promise<boolean>;
     /** Remembers the Mercado Pago order so a periodic check can confirm it if the notice is lost. */
     recordStarted: (mercadoPagoOrderId: string, orderId: string) => Promise<void>;
   },
@@ -34,6 +36,7 @@ export async function startMercadoPagoCheckout(
   now = new Date(),
 ): Promise<CheckoutStart> {
   if (!canPayOnline(order, now)) return { ok: false, reason: "not_payable" };
+  if (await deps.hasPaid()) return { ok: false, reason: "confirming" };
   try {
     const token = await deps.accessToken();
     if (!token) return { ok: false, reason: "not_connected" };
