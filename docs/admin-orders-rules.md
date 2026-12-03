@@ -125,3 +125,59 @@ Money that needs a person is stored in `payment_anomalies` (migration 0031), one
 ## 7. Paying again
 
 The order page offers no new payment while the store has a received payment not yet applied, or right after Mercado Pago returns the customer with `status=approved`, `in_process` or `pending`. The return URL never marks anything as paid.
+
+# Order lifecycle (launch readiness, 2026-12-03)
+
+Migration 0032 is additive: no status value changes. A paid order's progress is kept in `orders.preparing_at` / `ready_at`; cancellations keep `cancelled_from` and `restocked_at`; refunds live in `order_refunds` with their sum in `orders.refunded_minor`. These rules supersede, for cancellation and money, `docs/returns-spec.md`, whose per-unit returns and inspection flow are still not implemented.
+
+## 8. Steps and transitions
+
+| Step | Allowed from | Effect |
+| --- | --- | --- |
+| En preparación | `paid`, not yet preparing or ready | Mark only; once |
+| Listo para retirar | `paid` pickup, not yet ready | Mark only; once |
+| Marcar enviado | `paid` shipping | `shipped`, with carrier, optional code and optional `https://` link |
+| Corregir seguimiento | `shipped` or `fulfilled` shipping | New tracking; the history row keeps before and after |
+| Marcar entregado | `shipped`, or `paid` pickup | Unchanged |
+| Cancelar (unpaid) | `pending_payment`, `expired`, `needs_review` | Unchanged |
+| Cancelar (paid) | `paid`, `shipped` | Reason (up to 300) and an explicit stock choice |
+| Reponer stock | cancelled after `paid`/`shipped`, not yet restocked | Once, for the whole order |
+| Registrar reembolso | any order with money received and not refunded | Record only |
+
+- Preparing and ready are optional: a paid order can still be shipped, or a pickup delivered, directly.
+- Tracking links are stored exactly as typed. The store never builds or guesses one.
+- A repeated submit of a step writes nothing again.
+
+## 9. Cancelling a paid order
+
+- A delivered order cannot be cancelled: that is a return, still handled outside the panel.
+- Restocking has no default. It puts back what the order actually sold (its converted reservations, or its late-payment sale), as `restock` movements, at most once.
+- Once the order was shipped, restocking also requires confirming that the goods are back and sellable. Otherwise it can be done later with "Reponer stock".
+- The coupon use goes back, like in any cancellation (rule 1).
+- No money is returned. The history says so, and the order stays under "Reembolso: Cancelado con dinero sin reembolsar" until the refunds cover what was received.
+- A repeated Mercado Pago notice of the payment that had confirmed the order is a duplicate. A different payment is still `paid_cancelled`, and a chargeback is still flagged.
+
+## 10. Refund records
+
+- Amount, method, optional reference (up to 80) and a required reason (up to 300). Nothing calls Mercado Pago and no status or stock changes.
+- Ceiling: the order total once a payment was confirmed, plus each Mercado Pago payment in pesos flagged as `double_charge`, `paid_cancelled` or `amount_mismatch`. When a person confirmed the order as "Mercado Pago (fuera del checkout)", the first `double_charge` or `amount_mismatch` is taken as that same money.
+- Enforced in one statement on the order row; each form carries a key, so a double submit records once.
+- A record cannot be edited or deleted from the panel.
+
+## 11. Customer notifications (not sent yet)
+
+Nothing is emailed. Every notification point is a row in `order_events` (its `id` can dedupe a send): `kind = 'status'` with `to_status` `pending_payment`, `paid`, `needs_review`, `expired`, `shipped`, `fulfilled` or `cancelled`; and `kind` `preparing`, `ready_for_pickup`, `tracking_updated` (`data.before` / `data.after`) or `refund_recorded` (`data.amountMinor`, `data.method`). `restocked` is internal.
+
+## Pending owner decisions
+
+Conservative choices made until the owner says otherwise:
+
+1. Preparing and "ready" are optional steps, not requirements.
+2. Shipped orders can be cancelled; delivered ones cannot.
+3. The coupon use is returned when a paid or shipped order is cancelled.
+4. Restock is all or nothing; partial or damaged units are adjusted from Stock.
+5. Any admin (owner or editor) can cancel paid orders and record refunds.
+6. Refunds are records only; refunding through Mercado Pago from the panel is not built.
+7. A refund does not cancel the order or stop its delivery; the panel only shows it.
+8. A manual confirmation other than "Mercado Pago (fuera del checkout)" followed by a Mercado Pago `double_charge` counts as two payments. Confirmations older than the payment-method dialog fall here: check the account before refunding.
+9. The customer sees the state and refunded amount, never the cancel reason or internal notes.

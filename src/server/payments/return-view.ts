@@ -19,6 +19,27 @@ const NOT_PAID: Record<string, string> = {
 export const PAYMENT_RECEIVED =
   "Ya recibimos un pago de este pedido y lo estamos revisando. No vuelvas a pagar: actualizá la página en unos minutos o escribinos.";
 
+/** Results of the "Pagar con Mercado Pago" action (?pago=). */
+const ACTION_NOTICES: Record<string, PaymentNotice> = {
+  confirming: { ok: true, text: PAYMENT_RECEIVED },
+  not_payable: { ok: false, text: "Este pedido ya no se puede pagar online (ya se pagó, venció o se coordina por transferencia)." },
+  not_connected: { ok: false, text: "El pago online no está disponible en este momento. Te vamos a escribir para coordinar el pago." },
+  unavailable: { ok: false, text: "No pudimos abrir Mercado Pago. Probá de nuevo en unos segundos." },
+};
+
+/** Statuses where a received payment may still be waiting to be applied or reviewed. */
+const AWAITING: readonly OrderStatus[] = ["pending_payment", "expired", "needs_review"];
+
+/**
+ * The notice of the order page: the pay action's result (?pago=) or Mercado
+ * Pago's return. "We are reviewing your payment" stays in the URL, so it is
+ * dropped once the order moved on.
+ */
+export function paymentPageNotice(pago: string | undefined, orderStatus: OrderStatus, fallback: PaymentNotice | undefined): PaymentNotice | undefined {
+  if (!pago || !Object.hasOwn(ACTION_NOTICES, pago) || (pago === "confirming" && !AWAITING.includes(orderStatus))) return fallback;
+  return ACTION_NOTICES[pago];
+}
+
 export type PaymentReturnView = {
   /** Offer "Pagar con Mercado Pago". */
   showPay: boolean;

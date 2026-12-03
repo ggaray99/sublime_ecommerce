@@ -126,8 +126,8 @@ describe("products card", () => {
 });
 
 describe("order actions", () => {
-  // Same availability as the previous OrderActions (existing behavior kept).
-  it("offers the same actions per status and delivery method as before", () => {
+  // The previous actions stay; the lifecycle steps and paid cancellation are added.
+  it("offers the actions of each status and delivery method", () => {
     const intents = (status, method) => orderActionsFor(status, method).map((action) => `${action.intent}:${action.label}`);
     // Confirming a payment by hand has its own dialog, which asks how and why.
     assert.deepEqual(intents("pending_payment", "shipping"), ["cancel:Cancelar pedido"]);
@@ -136,10 +136,11 @@ describe("order actions", () => {
     assert.equal(manualPaymentCopy("expired", "SUB-1001").label, "Confirmar pago tardío");
     for (const closed of ["paid", "shipped", "fulfilled", "cancelled", "needs_review"]) assert.equal(manualPaymentCopy(closed, "SUB-1001"), null);
     assert.deepEqual(intents("needs_review", "shipping"), ["cancel:Cancelar pedido"]);
-    assert.deepEqual(intents("paid", "shipping"), ["ship:Marcar enviado"]);
-    assert.deepEqual(intents("paid", "pickup"), ["fulfill:Marcar entregado"]);
-    assert.deepEqual(intents("shipped", "shipping"), ["fulfill:Marcar entregado"]);
-    assert.deepEqual(intents("fulfilled", "shipping"), []);
+    assert.deepEqual(intents("paid", "shipping"), ["prepare:Marcar en preparación", "ship:Marcar enviado", "cancel_paid:Cancelar pedido"]);
+    assert.deepEqual(intents("paid", "pickup"), ["prepare:Marcar en preparación", "ready:Marcar listo para retirar", "fulfill:Marcar entregado", "cancel_paid:Cancelar pedido"]);
+    assert.deepEqual(intents("shipped", "shipping"), ["fulfill:Marcar entregado", "tracking:Corregir seguimiento", "cancel_paid:Cancelar pedido"]);
+    assert.deepEqual(intents("fulfilled", "shipping"), ["tracking:Corregir seguimiento"]);
+    assert.deepEqual(intents("fulfilled", "pickup"), []);
     assert.deepEqual(intents("cancelled", "pickup"), []);
   });
 });

@@ -89,6 +89,8 @@ function describe(entry: AuditEntry): string {
   if (exported) return exported;
   // Order history read from order_events (Actividad): status change and its note.
   if (entry.action === "order.status") {
+    // A step that keeps the status (preparing, tracking, refund…): its note says what happened.
+    if (changes.from === changes.to && changes.note) return String(changes.note);
     const change = changes.from ? `${statusText(changes.from)} → ${statusText(changes.to)}` : statusText(changes.to);
     return `${change}${changes.note ? ` (${changes.note})` : ""}`;
   }

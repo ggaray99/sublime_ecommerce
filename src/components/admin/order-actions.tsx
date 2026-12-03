@@ -7,7 +7,8 @@ import styles from "@/components/admin/orders/detail.module.css";
 import { SavedMessage, useSaveToast } from "@/components/admin/products/product-form-parts";
 import { Button, Dialog, Input, Textarea, type ButtonVariant } from "@/components/admin/ui";
 import type { AdminFormState } from "@/server/admin/guard";
-import type { OrderStatus } from "@/server/orders/repository";
+import { CANCEL_REASON_MAX, CARRIER_MAX, TRACKING_CODE_MAX, TRACKING_URL_MAX } from "@/server/orders/lifecycle-fields";
+import type { Order, OrderStatus, Tracking } from "@/server/orders/repository";
 
 /** The action's result, tagged with the intent that produced it so only its dialog shows the errors. */
 type ActionState = AdminFormState & { intent?: string };
@@ -21,16 +22,19 @@ type Props = {
   status: OrderStatus;
   /** `shipping` orders go out with tracking before being delivered; pickups are delivered directly. */
   shipping: boolean;
+  /** Steps and cancellation marks that decide which actions remain. */
+  progress: Pick<Order, "preparingAt" | "readyAt" | "cancelledFrom" | "restockedAt">;
+  /** Current tracking, to correct it. */
+  tracking: Tracking | null;
 };
 
 /**
- * Actions of one order. Each available action (same as before, by status)
- * opens its own Dialog that explains what happens and holds its fields; every
- * dialog submits `orderAction` with the same field names (orderId, intent,
- * note, carrier, trackingCode, trackingUrl). Results: a toast plus the text
- * beside the actions; errors stay inside the dialog.
+ * Actions of one order. Each available action opens its own Dialog that explains
+ * what happens and holds its fields; every dialog submits `orderAction` (orderId,
+ * intent, note, carrier, trackingCode, trackingUrl, restock, goodsReturned).
+ * Results: a toast plus the text beside the actions; errors stay inside the dialog.
  */
-export function OrderActions({ orderId, code, status, shipping }: Props) {
+export function OrderActions({ orderId, code, status, shipping, progress, tracking }: Props) {
   const [state, dispatch, pending] = useActionState<ActionState, FormData>(
     async (previous, form) => ({ ...(await orderAction(previous, form)), intent: String(form.get("intent") ?? "") }),
     NO_RESULT,
@@ -41,7 +45,7 @@ export function OrderActions({ orderId, code, status, shipping }: Props) {
   useSaveToast(state);
 
   const fresh = state !== baseline;
-  const actions = orderActionsFor(status, shipping ? "shipping" : "pickup");
+  const actions = orderActionsFor(status, shipping ? "shipping" : "pickup", progress);
 
   function show(intent: OrderIntent) {
     setBaseline(state);
@@ -60,7 +64,9 @@ export function OrderActions({ orderId, code, status, shipping }: Props) {
               code={code}
               status={status}
               shipping={shipping}
-              primary={index === 0 && action.intent !== "cancel"}
+              left={status === "shipped" || progress.cancelledFrom === "shipped"}
+              tracking={tracking}
+              primary={index === 0 && !isCancel(action.intent)}
               // A successful action closes its dialog; the page reloads with the new status.
               open={openIntent === action.intent && !(fresh && state.ok)}
               onShow={() => show(action.intent)}
@@ -81,28 +87,51 @@ export function OrderActions({ orderId, code, status, shipping }: Props) {
 
 type DialogCopy = { title: string; description: string; confirm: string; variant: ButtonVariant };
 
+const isCancel = (intent: OrderIntent) => intent === "cancel" || intent === "cancel_paid";
+const NO_MONEY = "No se devuelve dinero automáticamente: la devolución se hace por fuera y se registra en el pedido.";
+
 function copyFor(intent: OrderIntent, code: string, status: OrderStatus, shipping: boolean): DialogCopy {
   switch (intent) {
-    case "confirm":
-      return status === "expired"
-        ? {
-            title: `¿Confirmar el pago tardío de ${code}?`,
-            description:
-              "La reserva ya venció. Si todavía hay stock, se toma y el pedido queda pagado; si no alcanza, el pedido queda en revisión para resolverlo con el cliente.",
-            confirm: "Confirmar pago tardío",
-            variant: "primary",
-          }
-        : {
-            title: `¿Confirmar el pago de ${code}?`,
-            description: "La reserva de stock pasa a ser una venta y el pedido queda pagado, listo para enviar o retirar.",
-            confirm: "Confirmar pago",
-            variant: "primary",
-          };
+    case "prepare":
+      return {
+        title: `¿Marcar ${code} en preparación?`,
+        description: "Queda registrado en el historial y el cliente lo ve en su pedido.",
+        confirm: "Marcar en preparación",
+        variant: "primary",
+      };
+    case "ready":
+      return {
+        title: `¿Marcar ${code} listo para retirar?`,
+        description: "El cliente ve en su pedido que puede pasar a buscarlo. Todavía no se envían avisos automáticos: avisale.",
+        confirm: "Marcar listo para retirar",
+        variant: "primary",
+      };
+    case "tracking":
+      return {
+        title: `Corregir el seguimiento de ${code}`,
+        description: "El cliente ve los datos nuevos; los anteriores quedan en el historial.",
+        confirm: "Guardar seguimiento",
+        variant: "primary",
+      };
+    case "cancel_paid":
+      return {
+        title: `¿Cancelar ${code}?`,
+        description: `El pedido ya está pagado${status === "shipped" ? " y despachado" : ""}. No se puede deshacer. ${NO_MONEY}`,
+        confirm: "Cancelar pedido",
+        variant: "critical",
+      };
+    case "restock":
+      return {
+        title: `¿Reponer el stock de ${code}?`,
+        description: "Las unidades vendidas vuelven al stock disponible. Se hace una sola vez, por todo el pedido.",
+        confirm: "Reponer stock",
+        variant: "primary",
+      };
     case "cancel":
       return {
         title: `¿Cancelar ${code}?`,
         description: `Se libera el stock reservado y el pedido queda cancelado. No se puede deshacer.${
-          status === "needs_review" ? " El cliente ya pagó: la devolución se coordina fuera del panel." : ""
+          status === "needs_review" ? ` El cliente ya pagó. ${NO_MONEY}` : ""
         }`,
         confirm: "Cancelar pedido",
         variant: "critical",
@@ -130,6 +159,9 @@ type ActionDialogProps = {
   code: string;
   status: OrderStatus;
   shipping: boolean;
+  /** The goods already left the workshop. */
+  left: boolean;
+  tracking: Tracking | null;
   primary: boolean;
   open: boolean;
   onShow: () => void;
@@ -139,7 +171,7 @@ type ActionDialogProps = {
   dispatch: (form: FormData) => void;
 };
 
-function ActionDialog({ action, orderId, code, status, shipping, primary, open, onShow, onClose, result, pending, dispatch }: ActionDialogProps) {
+function ActionDialog({ action, orderId, code, status, shipping, left, tracking, primary, open, onShow, onClose, result, pending, dispatch }: ActionDialogProps) {
   const formId = useId();
   const copy = copyFor(action.intent, code, status, shipping);
   // Controlled, so a failed submit keeps what was typed (React resets uncontrolled form fields).
@@ -147,18 +179,36 @@ function ActionDialog({ action, orderId, code, status, shipping, primary, open, 
   const [carrier, setCarrier] = useState("");
   const [trackingCode, setTrackingCode] = useState("");
   const [trackingUrl, setTrackingUrl] = useState("");
+  const [restock, setRestock] = useState("");
+  const [goodsReturned, setGoodsReturned] = useState(false);
   const fields = result.fields ?? {};
-  const cancel = action.intent === "cancel";
+  const cancel = isCancel(action.intent);
+  const withTracking = action.intent === "ship" || action.intent === "tracking";
+  const askReturned = left && (action.intent === "restock" || (action.intent === "cancel_paid" && restock === "restock"));
+
+  function openDialog() {
+    // A correction starts from what is saved now.
+    if (action.intent === "tracking") {
+      setCarrier(tracking?.carrier ?? "");
+      setTrackingCode(tracking?.code ?? "");
+      setTrackingUrl(tracking?.url ?? "");
+      setNote("");
+    }
+    // The stock choice is made again each time.
+    setRestock("");
+    setGoodsReturned(false);
+    onShow();
+  }
 
   return (
     <>
-      <Button variant={cancel ? "critical" : primary ? "primary" : "secondary"} onClick={onShow} fullWidth>
+      <Button variant={cancel ? "critical" : primary ? "primary" : "secondary"} onClick={openDialog} fullWidth>
         {action.label}
       </Button>
       <Dialog
         open={open}
         onClose={onClose}
-        size={action.intent === "ship" ? "md" : "sm"}
+        size={withTracking ? "md" : "sm"}
         title={copy.title}
         description={copy.description}
         dismissible={!pending}
@@ -181,14 +231,14 @@ function ActionDialog({ action, orderId, code, status, shipping, primary, open, 
               {result.error}
             </p>
           )}
-          {action.intent === "ship" && (
+          {withTracking && (
             <>
               <Input
                 name="carrier"
                 label="Empresa de envío"
                 hint="Ej.: Correo Argentino, Andreani, moto."
                 required
-                maxLength={60}
+                maxLength={CARRIER_MAX}
                 value={carrier}
                 onChange={(event) => setCarrier(event.target.value)}
                 error={fields.carrier}
@@ -198,7 +248,7 @@ function ActionDialog({ action, orderId, code, status, shipping, primary, open, 
                   name="trackingCode"
                   label="Código de seguimiento"
                   hint="Opcional."
-                  maxLength={80}
+                  maxLength={TRACKING_CODE_MAX}
                   value={trackingCode}
                   onChange={(event) => setTrackingCode(event.target.value)}
                   error={fields.trackingCode}
@@ -206,7 +256,8 @@ function ActionDialog({ action, orderId, code, status, shipping, primary, open, 
                 <Input
                   name="trackingUrl"
                   label="Enlace de seguimiento"
-                  hint="Opcional (https://…)."
+                  hint="Opcional (https://…). Pegá el que da la empresa."
+                  maxLength={TRACKING_URL_MAX}
                   type="url"
                   inputMode="url"
                   value={trackingUrl}
@@ -216,12 +267,43 @@ function ActionDialog({ action, orderId, code, status, shipping, primary, open, 
               </div>
             </>
           )}
+          {action.intent === "cancel_paid" && (
+            <fieldset className={styles.choices} aria-describedby={fields.restock ? `${formId}-restock` : undefined}>
+              <legend>Stock</legend>
+              <label>
+                <input type="radio" name="restock" value="restock" required checked={restock === "restock"} onChange={() => setRestock("restock")} />
+                Reponer las unidades al stock
+              </label>
+              <label>
+                <input type="radio" name="restock" value="none" required checked={restock === "none"} onChange={() => setRestock("none")} />
+                No reponer {left ? "(no volvieron o no se pueden vender)" : "(no se pueden vender)"}
+              </label>
+              {fields.restock && (
+                <p id={`${formId}-restock`} className={styles.dialogError} role="alert">
+                  {fields.restock}
+                </p>
+              )}
+            </fieldset>
+          )}
+          {askReturned && (
+            <div className={styles.choices}>
+              <label>
+                <input type="checkbox" name="goodsReturned" required checked={goodsReturned} onChange={(event) => setGoodsReturned(event.target.checked)} />
+                Confirmo que la mercadería volvió al taller y está en condiciones de venderse.
+              </label>
+              {fields.goodsReturned && (
+                <p className={styles.dialogError} role="alert">
+                  {fields.goodsReturned}
+                </p>
+              )}
+            </div>
+          )}
           <Textarea
             name="note"
             label={cancel ? "Motivo de la cancelación" : "Nota"}
-            hint={cancel ? "Obligatorio. Queda en el historial del pedido." : "Opcional. Queda en el historial del pedido (ej.: transferencia recibida)."}
+            hint={cancel ? "Obligatorio. Queda en el historial del pedido." : "Opcional. Queda en el historial del pedido."}
             required={cancel}
-            maxLength={500}
+            maxLength={action.intent === "cancel_paid" ? CANCEL_REASON_MAX : 500}
             rows={3}
             value={note}
             onChange={(event) => setNote(event.target.value)}

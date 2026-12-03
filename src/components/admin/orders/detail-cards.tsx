@@ -5,6 +5,7 @@ import { orderStatusLabel, type OrderMockups } from "@/components/orders/order-v
 import { formatPrice } from "@/lib/format";
 import { orderTotalMinor, type OrderDetail } from "@/server/orders/repository";
 import type { OrderPayment } from "@/server/orders/payments-view";
+import { REFUND_METHODS } from "@/server/orders/lifecycle-fields";
 import { DELIVERY_STATE, orderDeliveryState, orderPaymentState, PAYMENT_STATE } from "@/server/orders/status-view";
 import { etaLabel } from "@/server/shipping/rules";
 import {
@@ -99,7 +100,7 @@ export function OrderProductsCard({ order, mockups }: { order: OrderDetail; mock
 
 /** Method, address or pickup, the quote frozen at checkout, and tracking. */
 export function OrderDeliveryCard({ order }: { order: OrderDetail }) {
-  const state = DELIVERY_STATE[orderDeliveryState(order.status, order.delivery.method)];
+  const state = DELIVERY_STATE[orderDeliveryState(order.status, order.delivery.method, order)];
   const address = order.delivery.method === "shipping" ? order.delivery.address : null;
   const quote = order.shipping?.method === "shipping" ? order.shipping : null;
   return (
@@ -177,12 +178,16 @@ export function OrderPaymentCard({ order, payments }: { order: OrderDetail; paym
         <div className={styles.callout} role="note">
           <p className={styles.calloutTitle}>Pago recibido sin stock suficiente</p>
           <p className={styles.text}>
-            El cliente pagó después de que venció la reserva y ya no alcanzaba el stock. Definí con el cliente reposición, demora o devolución. Hoy la única acción
-            disponible en el panel es cancelar el pedido.
+            El cliente pagó después de que venció la reserva y ya no alcanzaba el stock. Definí con el cliente reposición, demora o devolución. El pedido solamente se
+            puede cancelar; la devolución del dinero se hace por fuera y se registra acá.
           </p>
         </div>
       ) : (
-        <p className={styles.text}>{PAYMENT_EXPLANATION[paymentState]}</p>
+        <p className={styles.text}>
+          {order.status === "cancelled" && order.paidMinor > 0
+            ? "El pedido está cancelado y se había recibido dinero. Cancelar no devuelve nada: hacé la devolución por fuera y registrala."
+            : PAYMENT_EXPLANATION[paymentState]}
+        </p>
       )}
       {order.status === "pending_payment" && (
         <p className={styles.text}>
@@ -198,7 +203,39 @@ export function OrderPaymentCard({ order, payments }: { order: OrderDetail; paym
           <dt>Total del pedido</dt>
           <dd>{price(orderTotalMinor(order))}</dd>
         </div>
+        {order.paidMinor > 0 && (
+          <div>
+            <dt>Cobrado</dt>
+            <dd>{price(order.paidMinor)}</dd>
+          </div>
+        )}
+        {order.refundedMinor > 0 && (
+          <div>
+            <dt>Reembolsado</dt>
+            <dd>{price(order.refundedMinor)}</dd>
+          </div>
+        )}
       </dl>
+      {order.refunds.length > 0 && (
+        <div className={styles.block}>
+          <h3 className={styles.subtitle}>Reembolsos registrados</h3>
+          <ul className={styles.payments}>
+            {order.refunds.map((refund) => (
+              <li key={refund.id}>
+                <div className={styles.paymentRow}>
+                  <span>{REFUND_METHODS.find((method) => method.value === refund.method)?.label ?? refund.method}</span>
+                  <span className={styles.amount}>{price(refund.amountMinor)}</span>
+                </div>
+                <p className={styles.text}>{refund.note}</p>
+                <p className={styles.meta}>
+                  <ArgentinaTime date={refund.createdAt} /> · {refund.actor}
+                  {refund.reference && ` · Referencia ${refund.reference}`}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className={styles.block}>
         <h3 className={styles.subtitle}>Mercado Pago</h3>
         {payments.length ? (

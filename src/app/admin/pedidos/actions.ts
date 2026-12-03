@@ -3,39 +3,38 @@
 import { revalidatePath, updateTag } from "next/cache";
 import { dataError, formValues, requireAdmin, type AdminFormState } from "@/server/admin/guard";
 import { getSql } from "@/server/db/client";
+import { normalizeText } from "@/server/orders/lifecycle-fields";
 import { confirmManualPayment } from "@/server/orders/manual-payment";
+import { ORDER_COMMANDS, runOrderCommand, type OrderCommand } from "@/server/orders/order-commands";
 import { OrderError } from "@/server/orders/repository";
 import { getOrderRepository } from "@/server/orders/session";
 import { createAnomalyRepository } from "@/server/payments/anomalies";
 import { CATALOG_TAG } from "@/server/storefront";
 
-const ACTIONS = ["confirm", "cancel", "ship", "fulfill"] as const;
+const ACTIONS = ["confirm", "cancel", "fulfill", ...ORDER_COMMANDS] as const;
+const isCommand = (intent: string): intent is OrderCommand => (ORDER_COMMANDS as readonly string[]).includes(intent);
 
-/** One action for the order buttons; the clicked button says which transition. */
+/** One action for the order buttons; the clicked button says which step. */
 export async function orderAction(_state: AdminFormState, form: FormData): Promise<AdminFormState> {
   const admin = await requireAdmin();
   const orderId = String(form.get("orderId") ?? "");
   const intent = String(form.get("intent") ?? "") as (typeof ACTIONS)[number];
-  const note = String(form.get("note") ?? "").trim().slice(0, 500);
+  const note = normalizeText(String(form.get("note") ?? "")).slice(0, 500);
   if (!ACTIONS.includes(intent)) return { error: "Acción desconocida." };
   if (intent === "cancel" && !note) return { fields: { note: "Contá por qué se cancela." } };
 
   const orders = getOrderRepository();
   let ok: string;
   try {
-    if (intent === "confirm") {
+    if (isCommand(intent)) {
+      const result = await runOrderCommand(orders, admin.email, intent, formValues(form));
+      if (!result.ok) return result;
+      ok = result.ok;
+    } else if (intent === "confirm") {
       const values = formValues(form);
       const result = await confirmManualPayment(orders, admin.email, orderId, values);
       if (!result.ok) return { fields: result.fields };
       ok = result.status === "paid" ? "Pago confirmado: el stock reservado pasó a venta." : "Pago tardío sin stock suficiente: el pedido quedó en revisión.";
-    } else if (intent === "ship") {
-      const carrier = String(form.get("carrier") ?? "").trim().slice(0, 60);
-      const code = String(form.get("trackingCode") ?? "").trim().slice(0, 80);
-      const url = String(form.get("trackingUrl") ?? "").trim();
-      if (!carrier) return { fields: { carrier: "Indicá la empresa de envío." } };
-      if (url && !/^https:\/\/[^\s]{4,300}$/.test(url)) return { fields: { trackingUrl: "Enlace https:// válido o vacío." } };
-      await orders.markShipped(admin.email, orderId, { carrier, code, url }, note);
-      ok = "Pedido marcado como enviado.";
     } else if (intent === "cancel") {
       await orders.cancelOrder(admin.email, orderId, note);
       ok = "Pedido cancelado; el stock reservado se liberó.";
@@ -47,7 +46,7 @@ export async function orderAction(_state: AdminFormState, form: FormData): Promi
     if (error instanceof OrderError) return { error: error.message };
     throw error;
   }
-  // Cancelling or selling changes the stock the store shows.
+  // Cancelling, selling or restocking changes the stock the store shows.
   updateTag(CATALOG_TAG);
   revalidatePath("/admin/pedidos");
   revalidatePath(`/admin/pedidos/${orderId}`);

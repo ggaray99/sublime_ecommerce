@@ -1,5 +1,5 @@
 import { ORDER_STATUSES, type OrderStatus } from "./repository.ts";
-import { DELIVERY_FILTERS, PAYMENT_FILTERS } from "./status-view.ts";
+import { DELIVERY_FILTERS, PAYMENT_FILTERS, REFUND_FILTERS, type RefundFilter } from "./status-view.ts";
 
 /**
  * Admin order list filters (/admin/pedidos?q=…&pago=pendiente). They travel in
@@ -20,6 +20,8 @@ export type OrderSearch = {
   payment?: string;
   /** A DELIVERY_FILTERS value. */
   delivery?: string;
+  /** A REFUND_FILTERS value. */
+  refund?: RefundFilter;
   /** Argentina dates, YYYY-MM-DD, both inclusive. */
   from?: string;
   to?: string;
@@ -33,6 +35,7 @@ const KEYS = {
   status: "estado",
   payment: "pago",
   delivery: "entrega",
+  refund: "reembolso",
   from: "desde",
   to: "hasta",
   sort: "orden",
@@ -71,6 +74,10 @@ export function parseOrderSearch(params: Params): OrderSearch {
       one(params, KEYS.delivery),
       DELIVERY_FILTERS.map((filter) => filter.value),
     ),
+    refund: pick(
+      one(params, KEYS.refund),
+      REFUND_FILTERS.map((filter) => filter.value),
+    ),
     from: isoDate(one(params, KEYS.from)),
     to: isoDate(one(params, KEYS.to)),
     sort: pick(one(params, KEYS.sort), ORDER_SORTS) ?? "recientes",
@@ -95,4 +102,4 @@ export function orderSearchToQuery(search: OrderSearch, patch: Partial<OrderSear
 
 /** Whether the list is narrowed by anything (sort and page do not narrow it). */
 export const hasActiveOrderFilters = (search: OrderSearch) =>
-  Boolean(search.query || search.status || search.payment || search.delivery || search.from || search.to);
+  Boolean(search.query || search.status || search.payment || search.delivery || search.refund || search.from || search.to);

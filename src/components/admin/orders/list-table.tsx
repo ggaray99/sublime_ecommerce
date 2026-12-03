@@ -20,12 +20,13 @@ function PaymentCell({ order }: { order: Order }) {
     <span className={s.state}>
       <Badge tone={state.tone}>{state.label}</Badge>
       {order.status === "pending_payment" && <span className={p.meta}>reserva hasta {shortTime(order.expiresAt)}</span>}
+      {order.refundedMinor > 0 && <span className={p.meta}>reembolsado {formatPrice(order.refundedMinor / 100)}</span>}
     </span>
   );
 }
 
 function DeliveryCell({ order }: { order: Order }) {
-  const state = orderDeliveryState(order.status, order.delivery.method);
+  const state = orderDeliveryState(order.status, order.delivery.method, order);
   const method = order.delivery.method === "shipping" ? `Envío · ${order.delivery.address.city}` : "Retiro";
   return (
     <span className={s.state}>

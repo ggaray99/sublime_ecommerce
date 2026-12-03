@@ -3,12 +3,15 @@ import type { Delivery, OrderStatus } from "./repository.ts";
 /*
  * Orders have ONE status (orders.status). The panel shows it split in two
  * views, payment and delivery, so they read like Shopify's payment and
- * fulfilment states. These are display mappings only: no new state is stored,
- * and every filter translates back to existing statuses.
+ * fulfilment states. These are display mappings: "preparing" and "ready" come
+ * from the progress marks of a paid order, and every filter translates back to
+ * existing statuses (plus those marks).
  */
 
 export type PaymentState = "pending" | "paid" | "review" | "expired" | "cancelled";
-export type DeliveryState = "to_ship" | "to_pick_up" | "shipped" | "delivered" | "none";
+export type DeliveryState = "to_ship" | "to_pick_up" | "preparing" | "ready" | "shipped" | "delivered" | "none";
+export type OrderProgress = { preparingAt?: Date | null; readyAt?: Date | null };
+export type RefundState = "none" | "partial" | "full";
 type DeliveryMethod = Delivery["method"];
 
 /** pending_payment waits for the payment; paid, shipped and fulfilled were paid. */
@@ -31,9 +34,11 @@ export function orderPaymentState(status: OrderStatus): PaymentState {
 }
 
 /** Delivery only applies once the order is paid and not under review. */
-export function orderDeliveryState(status: OrderStatus, method: DeliveryMethod): DeliveryState {
+export function orderDeliveryState(status: OrderStatus, method: DeliveryMethod, progress: OrderProgress = {}): DeliveryState {
   switch (status) {
     case "paid":
+      if (progress.readyAt && method === "pickup") return "ready";
+      if (progress.preparingAt) return "preparing";
       return method === "shipping" ? "to_ship" : "to_pick_up";
     case "shipped":
       return "shipped";
@@ -57,6 +62,8 @@ export const PAYMENT_STATE: Record<PaymentState, { label: string; tone: StateTon
 export const DELIVERY_STATE: Record<DeliveryState, { label: string; tone: StateTone }> = {
   to_ship: { label: "Sin enviar", tone: "attention" },
   to_pick_up: { label: "Para retirar", tone: "attention" },
+  preparing: { label: "En preparación", tone: "info" },
+  ready: { label: "Listo para retirar", tone: "info" },
   shipped: { label: "Enviado", tone: "info" },
   delivered: { label: "Entregado", tone: "success" },
   none: { label: "No corresponde", tone: "neutral" },
@@ -75,13 +82,31 @@ export const PAYMENT_FILTERS: { value: string; label: string; state: PaymentStat
 export const DELIVERY_FILTERS: { value: string; label: string; state: DeliveryState }[] = [
   { value: "sin-enviar", label: "Sin enviar", state: "to_ship" },
   { value: "para-retirar", label: "Para retirar", state: "to_pick_up" },
+  { value: "en-preparacion", label: "En preparación", state: "preparing" },
+  { value: "listo-para-retirar", label: "Listo para retirar", state: "ready" },
   { value: "enviado", label: "Enviado", state: "shipped" },
   { value: "entregado", label: "Entregado", state: "delivered" },
 ];
 
 const ALL: readonly OrderStatus[] = ["pending_payment", "paid", "shipped", "fulfilled", "cancelled", "expired", "needs_review"];
 
-export type StatusFilter = { statuses: OrderStatus[]; method?: DeliveryMethod };
+export type StatusFilter = { statuses: OrderStatus[]; method?: DeliveryMethod; progress?: "preparing" | "ready" };
+
+export const REFUND_STATE: Record<Exclude<RefundState, "none">, { label: string; tone: StateTone }> = {
+  partial: { label: "Reembolsado parcialmente", tone: "warning" },
+  full: { label: "Reembolsado", tone: "neutral" },
+};
+
+/** What was refunded of what was paid. */
+export const refundState = (paidMinor: number, refundedMinor: number): RefundState =>
+  refundedMinor <= 0 ? "none" : refundedMinor < paidMinor ? "partial" : "full";
+
+/** URL values of the "Reembolso" filter (?reembolso=): cancelled orders still holding money, or any recorded refund. */
+export const REFUND_FILTERS = [
+  { value: "pendiente", label: "Cancelado con dinero sin reembolsar" },
+  { value: "registrado", label: "Con reembolso registrado" },
+] as const;
+export type RefundFilter = (typeof REFUND_FILTERS)[number]["value"];
 
 /** The statuses a "Pago" filter value selects; null for an unknown value. */
 export function paymentFilterOf(value: string | undefined): StatusFilter | null {
@@ -98,6 +123,10 @@ export function deliveryFilterOf(value: string | undefined): StatusFilter | null
       return { statuses: ["paid"], method: "shipping" };
     case "to_pick_up":
       return { statuses: ["paid"], method: "pickup" };
+    case "preparing":
+      return { statuses: ["paid"], progress: "preparing" };
+    case "ready":
+      return { statuses: ["paid"], method: "pickup", progress: "ready" };
     case "shipped":
       return { statuses: ["shipped"] };
     case "delivered":

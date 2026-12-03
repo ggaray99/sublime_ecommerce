@@ -14,6 +14,7 @@ import {
 } from "@/components/admin/orders/detail-cards";
 import styles from "@/components/admin/orders/detail.module.css";
 import { ManualPaymentAction } from "@/components/admin/orders/manual-payment-action";
+import { RefundAction } from "@/components/admin/orders/refund-action";
 import { AdminUnavailable } from "@/components/admin/shared";
 import { Badge, Breadcrumbs, Card, PageHeader, Skeleton, SkeletonBlock, SkeletonText, Stack, VisuallyHidden } from "@/components/admin/ui";
 import { loadOrderMockups } from "@/components/orders/order-view";
@@ -22,7 +23,7 @@ import { getSql } from "@/server/db/client";
 import { listOrderPayments } from "@/server/orders/payments-view";
 import { OrderError, orderNumber } from "@/server/orders/repository";
 import { getOrderRepository } from "@/server/orders/session";
-import { DELIVERY_STATE, orderDeliveryState, orderPaymentState, PAYMENT_STATE } from "@/server/orders/status-view";
+import { DELIVERY_STATE, orderDeliveryState, orderPaymentState, PAYMENT_STATE, REFUND_STATE, refundState } from "@/server/orders/status-view";
 import { createAnomalyRepository } from "@/server/payments/anomalies";
 
 export const metadata: Metadata = {
@@ -54,8 +55,10 @@ async function OrderAdmin({ params }: Pick<Props, "params">) {
 
   const code = orderNumber(order);
   const payment = PAYMENT_STATE[orderPaymentState(order.status)];
-  const deliveryState = orderDeliveryState(order.status, order.delivery.method);
+  const deliveryState = orderDeliveryState(order.status, order.delivery.method, order);
   const delivery = DELIVERY_STATE[deliveryState];
+  const refunded = refundState(order.paidMinor, order.refundedMinor);
+  const refundDue = order.status === "cancelled" && order.refundedMinor < order.paidMinor;
 
   return (
     <Stack gap={4}>
@@ -75,6 +78,8 @@ async function OrderAdmin({ params }: Pick<Props, "params">) {
                 {delivery.label}
               </Badge>
             )}
+            {refunded !== "none" && <Badge tone={REFUND_STATE[refunded].tone}>{REFUND_STATE[refunded].label}</Badge>}
+            {refundDue && <Badge tone="critical">Reembolso pendiente</Badge>}
             {anomalies.some((anomaly) => !anomaly.resolvedAt) && <Badge tone="critical">Problema de pago</Badge>}
             <span className={styles.headerDate}>
               <ArgentinaTime date={order.createdAt} />
@@ -95,7 +100,15 @@ async function OrderAdmin({ params }: Pick<Props, "params">) {
           <Card section id="acciones" title="Acciones">
             <div className={styles.actionsBody}>
               <ManualPaymentAction orderId={order.id} code={code} status={order.status} />
-              <OrderActions orderId={order.id} code={code} status={order.status} shipping={order.delivery.method === "shipping"} />
+              <OrderActions
+                orderId={order.id}
+                code={code}
+                status={order.status}
+                shipping={order.delivery.method === "shipping"}
+                progress={{ preparingAt: order.preparingAt, readyAt: order.readyAt, cancelledFrom: order.cancelledFrom, restockedAt: order.restockedAt }}
+                tracking={order.tracking}
+              />
+              <RefundAction orderId={order.id} code={code} remainingMinor={order.paidMinor - order.refundedMinor} />
             </div>
           </Card>
           <OrderPaymentCard order={order} payments={payments} />

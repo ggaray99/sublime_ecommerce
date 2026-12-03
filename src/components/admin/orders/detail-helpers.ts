@@ -1,4 +1,4 @@
-import type { Delivery, Order, OrderEvent, OrderItem, OrderStatus } from "../../../server/orders/repository.ts";
+import type { Delivery, Order, OrderEvent, OrderEventKind, OrderItem, OrderStatus } from "../../../server/orders/repository.ts";
 import { DELIVERY_STATE, orderDeliveryState, orderPaymentState, PAYMENT_STATE, type PaymentState, type StateTone } from "../../../server/orders/status-view.ts";
 
 /*
@@ -38,19 +38,31 @@ export type OrderTimelineEntry = {
   tone: StateTone;
 };
 
+/** History rows that keep the status: what happened instead of a status name. */
+const EVENT_KIND: Record<Exclude<OrderEventKind, "status">, { label: string; tone: StateTone }> = {
+  preparing: { label: "En preparación", tone: "info" },
+  ready_for_pickup: { label: "Listo para retirar", tone: "info" },
+  tracking_updated: { label: "Seguimiento corregido", tone: "neutral" },
+  refund_recorded: { label: "Reembolso registrado", tone: "warning" },
+  restocked: { label: "Stock repuesto", tone: "neutral" },
+};
+
 /** The order events for the Timeline, newest first (the repository returns them oldest first). */
 export function orderTimelineEntries(events: readonly OrderEvent[], method: DeliveryMethod, labels: Record<string, string>): OrderTimelineEntry[] {
   const name = (status: string) => labels[status] ?? status;
   return events
-    .map((event, index) => ({
-      id: `${index}-${event.createdAt.getTime()}`,
-      label: name(event.toStatus),
-      previousLabel: event.fromStatus ? name(event.fromStatus) : null,
-      actor: actorLabel(event.actor),
-      note: event.note,
-      time: event.createdAt,
-      tone: eventTone(event.toStatus, method),
-    }))
+    .map((event, index) => {
+      const step = event.kind && event.kind !== "status" ? EVENT_KIND[event.kind] : null;
+      return {
+        id: `${index}-${event.createdAt.getTime()}`,
+        label: step ? step.label : name(event.toStatus),
+        previousLabel: !step && event.fromStatus ? name(event.fromStatus) : null,
+        actor: actorLabel(event.actor),
+        note: event.note,
+        time: event.createdAt,
+        tone: step ? step.tone : eventTone(event.toStatus, method),
+      };
+    })
     .reverse();
 }
 
@@ -123,11 +135,17 @@ export function shippingCostLabel(order: { shippingMinor: number | null; deliver
   return null;
 }
 
-export type OrderIntent = "confirm" | "cancel" | "ship" | "fulfill";
+export type OrderIntent = "cancel" | "cancel_paid" | "prepare" | "ready" | "ship" | "tracking" | "fulfill" | "restock";
 export type OrderActionOption = { intent: OrderIntent; label: string };
 
 const CANCEL: OrderActionOption = { intent: "cancel", label: "Cancelar pedido" };
+const CANCEL_PAID: OrderActionOption = { intent: "cancel_paid", label: "Cancelar pedido" };
+const PREPARE: OrderActionOption = { intent: "prepare", label: "Marcar en preparación" };
+const READY: OrderActionOption = { intent: "ready", label: "Marcar listo para retirar" };
+const SHIP: OrderActionOption = { intent: "ship", label: "Marcar enviado" };
+const TRACKING: OrderActionOption = { intent: "tracking", label: "Corregir seguimiento" };
 const FULFILL: OrderActionOption = { intent: "fulfill", label: "Marcar entregado" };
+const RESTOCK: OrderActionOption = { intent: "restock", label: "Reponer stock" };
 
 /** "Confirmar pago" by hand has its own dialog (manual-payment-action.tsx); null when the status does not allow it. */
 export function manualPaymentCopy(status: OrderStatus, code: string): { label: string; title: string; description: string } | null {
@@ -149,21 +167,34 @@ export function manualPaymentCopy(status: OrderStatus, code: string): { label: s
 }
 
 /**
- * The other actions each status allows (same as the repository's transitions);
- * shipping orders go out with tracking before being delivered.
+ * The other actions each order allows (same as the repository's transitions), the
+ * next logistic step first. Shipping orders go out with tracking before being
+ * delivered. Refunds have their own action (refund-action.tsx).
  */
-export function orderActionsFor(status: OrderStatus, method: DeliveryMethod): OrderActionOption[] {
+export function orderActionsFor(
+  status: OrderStatus,
+  method: DeliveryMethod,
+  progress: Partial<Pick<Order, "preparingAt" | "readyAt" | "cancelledFrom" | "restockedAt">> = {},
+): OrderActionOption[] {
   switch (status) {
     case "pending_payment":
     case "expired":
     case "needs_review":
       return [CANCEL];
-    case "paid":
-      return method === "shipping" ? [{ intent: "ship", label: "Marcar enviado" }] : [FULFILL];
+    case "paid": {
+      const prepare = progress.preparingAt ? [] : [PREPARE];
+      if (method === "shipping") return [...prepare, SHIP, CANCEL_PAID];
+      return progress.readyAt ? [FULFILL, CANCEL_PAID] : [...prepare, READY, FULFILL, CANCEL_PAID];
+    }
     case "shipped":
-      return [FULFILL];
+      return [FULFILL, TRACKING, CANCEL_PAID];
     case "fulfilled":
+      return method === "shipping" ? [TRACKING] : [];
     case "cancelled":
-      return [];
+      return (progress.cancelledFrom === "paid" || progress.cancelledFrom === "shipped") && !progress.restockedAt ? [RESTOCK] : [];
   }
 }
+
+/** The amount a refund form starts with: pesos as the form reads them ("1500" or "1500,50"). */
+export const refundAmountInput = (minor: number): string =>
+  minor % 100 ? `${Math.floor(minor / 100)},${String(minor % 100).padStart(2, "0")}` : String(minor / 100);

@@ -11,7 +11,8 @@ import { orderNumber, type OrderDetail } from "@/server/orders/repository";
 import { getOrderRepository, ordersAvailable } from "@/server/orders/session";
 import { SubmitButton } from "@/components/submit-button";
 import { canPayOnline } from "@/server/payments/checkout";
-import { PAYMENT_RECEIVED, paymentReturnView, type PaymentNotice } from "@/server/payments/return-view";
+import { paymentPageNotice, paymentReturnView } from "@/server/payments/return-view";
+import { customerLogistics } from "@/server/orders/customer-view";
 import { onlinePaymentsAvailable } from "@/server/payments/session";
 import { createPaymentRepository } from "@/server/payments/webhook";
 import { getSql } from "@/server/db/client";
@@ -25,13 +26,6 @@ export const metadata: Metadata = {
 };
 
 type Props = PageProps<"/pedido/[id]">;
-
-const PAYMENT_NOTICES: Record<string, PaymentNotice> = {
-  confirming: { ok: true, text: PAYMENT_RECEIVED },
-  not_payable: { ok: false, text: "Este pedido ya no se puede pagar online (ya se pagó, venció o se coordina por transferencia)." },
-  not_connected: { ok: false, text: "El pago online no está disponible en este momento. Te vamos a escribir para coordinar el pago." },
-  unavailable: { ok: false, text: "No pudimos abrir Mercado Pago. Probá de nuevo en unos segundos." },
-};
 
 /**
  * Visible with the private link (?t=token) or to the signed-in customer who placed it.
@@ -63,7 +57,8 @@ async function OrderPage({ params, searchParams }: Pick<Props, "params" | "searc
     payable,
   });
   const payOnline = view.showPay;
-  const paymentNotice = PAYMENT_NOTICES[String(query.pago ?? "")] ?? view.notice;
+  const paymentNotice = paymentPageNotice(typeof query.pago === "string" ? query.pago : undefined, order.status, view.notice);
+  const logistics = customerLogistics(order);
   // The same page again, keeping what Mercado Pago sent back: reloading must not offer a second payment.
   const reload = `/pedido/${order.id}?${new URLSearchParams(Object.entries(query).filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[0] !== "nuevo"))}`;
 
@@ -113,6 +108,13 @@ async function OrderPage({ params, searchParams }: Pick<Props, "params" | "searc
           <p className="form-alert" role="status">
             La reserva venció sin pago confirmado. Si ya pagaste, escribinos: revisamos el stock disponible.
           </p>
+        )}
+        {logistics && (
+          <div className="panel panel--muted" role="status">
+            <p>
+              <strong>{logistics.title}.</strong> {logistics.detail}
+            </p>
+          </div>
         )}
         <OrderSummary order={order} mockups={mockups} />
         <p className="muted">

@@ -41,7 +41,7 @@ async function freshDb() {
   return { db, repo, insert };
 }
 
-const DEFAULTS = { query: "", status: undefined, payment: undefined, delivery: undefined, from: undefined, to: undefined, sort: "recientes", page: 1 };
+const DEFAULTS = { query: "", status: undefined, payment: undefined, delivery: undefined, refund: undefined, from: undefined, to: undefined, sort: "recientes", page: 1 };
 
 describe("order list URL search", () => {
   it("parses every filter and round-trips through the query string", () => {
@@ -50,6 +50,7 @@ describe("order list URL search", () => {
       estado: "paid",
       pago: "pagado",
       entrega: "sin-enviar",
+      reembolso: "registrado",
       desde: "2026-11-01",
       hasta: "2026-11-30",
       orden: "total-desc",
@@ -60,15 +61,16 @@ describe("order list URL search", () => {
       status: "paid",
       payment: "pagado",
       delivery: "sin-enviar",
+      refund: "registrado",
       from: "2026-11-01",
       to: "2026-11-30",
       sort: "total-desc",
       page: 2,
     });
     const query = orderSearchToQuery(search);
-    assert.equal(query, "?q=SUB-1010&estado=paid&pago=pagado&entrega=sin-enviar&desde=2026-11-01&hasta=2026-11-30&orden=total-desc&pagina=2");
+    assert.equal(query, "?q=SUB-1010&estado=paid&pago=pagado&entrega=sin-enviar&reembolso=registrado&desde=2026-11-01&hasta=2026-11-30&orden=total-desc&pagina=2");
     assert.deepEqual(parseOrderSearch(Object.fromEntries(new URLSearchParams(query.slice(1)))), search);
-    assert.equal(orderSearchToQuery(search, { page: 1, payment: undefined }), "?q=SUB-1010&estado=paid&entrega=sin-enviar&desde=2026-11-01&hasta=2026-11-30&orden=total-desc");
+    assert.equal(orderSearchToQuery(search, { page: 1, payment: undefined }), "?q=SUB-1010&estado=paid&entrega=sin-enviar&reembolso=registrado&desde=2026-11-01&hasta=2026-11-30&orden=total-desc");
   });
 
   it("ignores invalid values and omits defaults", () => {

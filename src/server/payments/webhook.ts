@@ -146,6 +146,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const MERCADOPAGO_ACTOR = "mercadopago";
 /** Orders that had money: a refund or chargeback of them is a problem to look at. */
 const HAD_PAYMENT: readonly OrderStatus[] = ["paid", "shipped", "fulfilled", "needs_review"];
+/** Cancelled by a person after its payment was applied (with the stock decision). */
+const cancelledAfterPayment = (order: Order) => order.status === "cancelled" && (order.cancelledFrom === "paid" || order.cancelledFrom === "shipped");
 const awaitsPayment = (status: OrderStatus) => status === "pending_payment" || status === "expired";
 
 type ReconcileDeps = { getOrder: (id: string) => Promise<MercadoPagoOrder>; orders: OrderRepository; payments: PaymentRepository };
@@ -158,6 +160,8 @@ async function flag(deps: ReconcileDeps, payment: MercadoPagoOrder, orderId: str
 /** A paid payment for an order that no longer awaits payment. */
 async function settledOrder(deps: ReconcileDeps, payment: MercadoPagoOrder, order: Order): Promise<ReconcileOutcome> {
   const own = await deps.payments.movedOrder(order.id, payment.id);
+  // A repeated notice of the payment that had confirmed it is not new money.
+  if (own && cancelledAfterPayment(order)) return "duplicate";
   if (order.status === "cancelled") {
     await flag(deps, payment, order.id, "paid_cancelled");
     return "conflict";
@@ -179,7 +183,11 @@ export async function reconcilePayment(deps: ReconcileDeps, mercadoPagoOrderId: 
   if (!order) return "ignored";
 
   // Anomalies are saved before the payment state: if saving fails, the notice is retried.
-  if ((payment.status === "refunded" || payment.status === "charged_back") && HAD_PAYMENT.includes(order.status)) {
+  // A refund of a cancelled order is the expected outcome; a chargeback never is.
+  if (
+    (payment.status === "refunded" || payment.status === "charged_back") &&
+    (HAD_PAYMENT.includes(order.status) || (payment.status === "charged_back" && cancelledAfterPayment(order)))
+  ) {
     await flag(deps, payment, order.id, payment.status);
     await deps.payments.record(payment, order.id);
     return "conflict";

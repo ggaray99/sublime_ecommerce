@@ -70,16 +70,19 @@ describe("order payment and delivery views", () => {
   });
 
   it("translates delivery filters back to existing statuses and methods", () => {
-    assert.deepEqual(DELIVERY_FILTERS.map((filter) => filter.value), ["sin-enviar", "para-retirar", "enviado", "entregado"]);
+    assert.deepEqual(DELIVERY_FILTERS.map((filter) => filter.value), ["sin-enviar", "para-retirar", "en-preparacion", "listo-para-retirar", "enviado", "entregado"]);
+    assert.deepEqual(deliveryFilterOf("en-preparacion"), { statuses: ["paid"], progress: "preparing" });
+    assert.deepEqual(deliveryFilterOf("listo-para-retirar"), { statuses: ["paid"], method: "pickup", progress: "ready" });
     assert.deepEqual(deliveryFilterOf("sin-enviar"), { statuses: ["paid"], method: "shipping" });
     assert.deepEqual(deliveryFilterOf("para-retirar"), { statuses: ["paid"], method: "pickup" });
     assert.deepEqual(deliveryFilterOf("enviado"), { statuses: ["shipped"] });
     assert.deepEqual(deliveryFilterOf("entregado"), { statuses: ["fulfilled"] });
     assert.equal(deliveryFilterOf("x"), null);
     for (const filter of DELIVERY_FILTERS) {
-      const { statuses, method } = deliveryFilterOf(filter.value);
+      const { statuses, method, progress } = deliveryFilterOf(filter.value);
+      const marks = { preparingAt: progress === "preparing" ? new Date() : null, readyAt: progress === "ready" ? new Date() : null };
       for (const status of statuses) {
-        for (const m of method ? [method] : ["shipping", "pickup"]) assert.equal(orderDeliveryState(status, m), filter.state, `${filter.value} ${status} ${m}`);
+        for (const m of method ? [method] : ["shipping", "pickup"]) assert.equal(orderDeliveryState(status, m, marks), filter.state, `${filter.value} ${status} ${m}`);
       }
     }
   });

@@ -6,7 +6,7 @@ import { SearchIcon } from "@/components/admin/ui/icons";
 import { orderStatusLabel } from "@/components/orders/order-view";
 import { hasActiveOrderFilters, orderSearchToQuery, type OrderSearch } from "@/server/orders/order-search";
 import type { OrderStatus } from "@/server/orders/repository";
-import { DELIVERY_FILTERS, PAYMENT_FILTERS } from "@/server/orders/status-view";
+import { DELIVERY_FILTERS, PAYMENT_FILTERS, REFUND_FILTERS } from "@/server/orders/status-view";
 import s from "./list.module.css";
 
 const LIST = "/admin/pedidos";
@@ -39,8 +39,8 @@ export function OrderTabs({ search, counts }: { search: OrderSearch; counts: Ord
       label="Vistas de pedidos"
       tabs={TABS.map((tab) => ({
         label: tab.label,
-        href: `${LIST}${orderSearchToQuery(search, { status: undefined, payment: tab.payment, delivery: tab.delivery, page: 1 })}`,
-        current: !search.status && search.payment === tab.payment && search.delivery === tab.delivery,
+        href: `${LIST}${orderSearchToQuery(search, { status: undefined, refund: undefined, payment: tab.payment, delivery: tab.delivery, page: 1 })}`,
+        current: !search.status && !search.refund && search.payment === tab.payment && search.delivery === tab.delivery,
         count: tab.count(counts),
       }))}
     />
@@ -99,6 +99,14 @@ export function OrderFilters({ search }: { search: OrderSearch }) {
         defaultValue={search.delivery ?? ""}
         placeholder="Todas"
         options={DELIVERY_FILTERS.map((filter) => ({ value: filter.value, label: filter.label }))}
+      />
+      <Select
+        className={p.filter}
+        name="reembolso"
+        label="Reembolso"
+        defaultValue={search.refund ?? ""}
+        placeholder="Todos"
+        options={REFUND_FILTERS.map((filter) => ({ value: filter.value, label: filter.label }))}
       />
       <Input className={p.filter} type="date" name="desde" label="Desde" defaultValue={search.from ?? ""} max={search.to} />
       <Input className={p.filter} type="date" name="hasta" label="Hasta" defaultValue={search.to ?? ""} min={search.from} />

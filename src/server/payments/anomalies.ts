@@ -1,5 +1,6 @@
 import { AdminDataError, type Admin } from "../admin/repository.ts";
 import type { QueryFn } from "../db/client.ts";
+import { normalizeText } from "../orders/lifecycle-fields.ts";
 
 /** Money that needs a person; detected by webhook.ts (table payment_anomalies). */
 export const ANOMALY_KINDS = ["amount_mismatch", "double_charge", "paid_cancelled", "paid_without_stock", "refunded", "charged_back"] as const;
@@ -99,7 +100,8 @@ export function createAnomalyRepository(sql: QueryFn) {
      * payment or stock; the audit entry is written in the same statement.
      */
     async resolve(admin: Admin, orderId: string, anomalyId: string, note: string): Promise<void> {
-      const text = note.trim();
+      // A textarea submits CRLF: count each break once, like the browser's maxLength.
+      const text = normalizeText(note);
       if (!text) throw new AdminDataError("conflict", "Contá cómo se resolvió.");
       if (text.length > RESOLUTION_NOTE_MAX) throw new AdminDataError("conflict", `La nota admite hasta ${RESOLUTION_NOTE_MAX} caracteres.`);
       if (!UUID.test(orderId) || !ID.test(anomalyId)) throw new AdminDataError("not_found", "La anomalía no existe.");
