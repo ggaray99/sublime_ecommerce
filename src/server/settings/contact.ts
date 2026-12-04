@@ -33,16 +33,24 @@ const SOCIAL: Record<Social, { label: string; host: string; handle: RegExp; url:
   tiktok: { label: "TikTok", host: "tiktok.com", handle: /^[A-Za-z0-9._]{2,24}$/, url: (h) => `https://www.tiktok.com/@${h}` },
 };
 
+/** Page links Facebook itself hands out that carry no username: share, /p/, /people/ and profile.php?id=. */
+const FACEBOOK_PAGE =
+  /^(?:https?:\/\/)?(?:www\.|m\.)?facebook\.com\/(?:(share\/(?:p\/)?[A-Za-z0-9]+|p\/[^/?#\s]+|people\/[^/?#\s]+\/\d+)\/?(?:[?#]\S*)?|(profile\.php\?id=\d+)(?:[&#]\S*)?)$/i;
+
 /** "@user", "user", "instagram.com/user" or the full link → the profile URL; null when it is not one. */
 function parseSocial(network: Social, raw: string): string | null {
   const { host, handle, url } = SOCIAL[network];
+  const page = network === "facebook" ? raw.match(FACEBOOK_PAGE) : null;
+  if (page) return url(page[1] ?? page[2]);
   let candidate = raw.replace(/^@/, "");
   const link = raw.match(/^(?:https?:\/\/)?(?:www\.|m\.)?([a-z.]+)\/@?([^/?#]+)\/?(?:[?#].*)?$/i);
   if (link) {
     if (link[1].toLowerCase() !== host) return null;
     candidate = link[2];
-    // profile.php?id=… loses its id here: ask for the page name instead.
+    // Without its id it points nowhere (with it, FACEBOOK_PAGE already took it).
     if (candidate.toLowerCase() === "profile.php") return null;
+    // The start of a Facebook link, not a username.
+    if (network === "facebook" && ["share", "p", "people", "pages", "groups"].includes(candidate.toLowerCase())) return null;
   }
   return handle.test(candidate) ? url(candidate) : null;
 }
@@ -93,7 +101,11 @@ export function contactItems(settings: ContactSettings): ContactItem[] {
   if (settings.hours) items.push({ label: "Horario", value: settings.hours });
   for (const network of Object.keys(SOCIAL) as Social[]) {
     const url = settings[network];
-    if (url) items.push({ label: SOCIAL[network].label, value: `@${url.split("/").pop()!.replace(/^@/, "")}`, href: url });
+    if (!url) continue;
+    // A share or id link has no username to show.
+    const [name, ...rest] = new URL(url).pathname.slice(1).split("/");
+    const value = rest.length || name === "profile.php" ? "Ver página" : `@${name.replace(/^@/, "")}`;
+    items.push({ label: SOCIAL[network].label, value, href: url });
   }
   return items;
 }

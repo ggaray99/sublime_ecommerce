@@ -63,6 +63,31 @@ describe("contact settings", () => {
     assert.equal(parsed.errors.instagram, "Escribí el usuario (ej.: @sublime) o el link de tu perfil de Instagram.");
   });
 
+  it("accepts the links Facebook hands out for a page", () => {
+    for (const [given, saved] of [
+      ["https://www.facebook.com/share/1djD17fS3T/?mibextid=wwXIfr", "https://www.facebook.com/share/1djD17fS3T"],
+      ["https://www.facebook.com/profile.php?id=61550000000000&mibextid=abc", "https://www.facebook.com/profile.php?id=61550000000000"],
+      ["facebook.com/p/Sublime-Studio-61550000000000/", "https://www.facebook.com/p/Sublime-Studio-61550000000000"],
+      ["https://m.facebook.com/people/Sublime-Studio/61550000000000/", "https://www.facebook.com/people/Sublime-Studio/61550000000000"],
+    ]) {
+      const parsed = parseContact({ facebook: given });
+      assert.equal(parsed.ok && parsed.value.facebook, saved, given);
+      assert.deepEqual(contactItems(parsed.value), [{ label: "Facebook", value: "Ver página", href: saved }]);
+    }
+  });
+
+  it("still rejects other Facebook pages that are not a profile, and share links elsewhere", () => {
+    for (const data of [
+      { facebook: "https://www.facebook.com/share/" },
+      { facebook: "https://www.facebook.com/profile.php" },
+      { facebook: "https://www.facebook.com/groups/123/posts/456" },
+      { facebook: "https://evil.example/share/1djD17fS3T" },
+      { instagram: "https://www.instagram.com/share/abc" },
+    ]) {
+      assert.equal(parseContact(data).ok, false, JSON.stringify(data));
+    }
+  });
+
   it("lists only the data that is set, with links where they make sense", () => {
     const parsed = parseContact({ email: "hola@sublime.com.ar", instagram: "sublime", whatsapp: "+54 9 261 555 1234" });
     assert.deepEqual(contactItems(parsed.value), [
