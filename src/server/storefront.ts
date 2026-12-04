@@ -5,6 +5,7 @@ import { listStorefrontCategories, listStorefrontProducts } from "./catalog/post
 import { getSql, hasDatabase } from "./db/client.ts";
 import { listStorefrontDesigns, type StorefrontDesign } from "./designs/repository.ts";
 import type { TemplateOverrides } from "../lib/designs/mockups.ts";
+import { SUPPORT_CATEGORY } from "../lib/designs/supports.ts";
 import { listTemplateOverrides } from "./mockups/templates-repository.ts";
 import { createSizeGuideRepository, storeSizeGuides, type SizeGuideTable } from "./designs/size-guides.ts";
 import type { MockupKind } from "../lib/designs/kinds.ts";
@@ -110,5 +111,6 @@ export async function getMockupBaseProductIds(): Promise<string[]> {
 /** What the shop, category pages and home list as products: everything but the blanks. */
 export async function getShopProducts(): Promise<Product[]> {
   const [all, bases] = await Promise.all([getStorefrontProducts(), getMockupBaseProductIds()]);
-  return bases.length ? all.filter((product) => !bases.includes(product.id)) : all;
+  // A support that was unlinked keeps its internal product: it is never sold on its own.
+  return all.filter((product) => product.category !== SUPPORT_CATEGORY && !bases.includes(product.id));
 }

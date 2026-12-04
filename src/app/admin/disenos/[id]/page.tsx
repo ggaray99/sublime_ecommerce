@@ -73,7 +73,7 @@ async function DesignAdmin({ params, searchParams }: Pick<Props, "params" | "sea
         )}
         {unlinked.length > 0 && (
           <p className="form-alert" role="status">
-            {unlinked.map((kind) => MOCKUP_KIND_LABELS[kind]).join(", ")}: falta asignar el producto base, así que este diseño todavía
+            {unlinked.map((kind) => MOCKUP_KIND_LABELS[kind]).join(", ")}: falta ponerle precio en Soportes, así que este diseño todavía
             no se puede comprar ahí. <Link href="/admin/soportes">Configurar soportes</Link>
           </p>
         )}

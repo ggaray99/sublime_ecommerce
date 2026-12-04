@@ -141,6 +141,7 @@ function describe(entry: AuditEntry): string {
     "customer.note_add": "Nota interna agregada",
     "customer.note_delete": "Nota interna eliminada",
     "design.base": changes.productId ? "Producto base vinculado" : "Producto base desvinculado",
+    "design.support": "Soporte configurado (precio, talles y colores)",
     "design.template": "Imagen de soporte actualizada",
     "design.template_reset": "Imagen de soporte restablecida a la original",
     "product.extras": "Venta y logística actualizadas",

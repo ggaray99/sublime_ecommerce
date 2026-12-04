@@ -35,7 +35,7 @@ export type ThemeOption = { id: string; label: string; active?: boolean };
 /** The colors each kind's base product comes in; kinds without colors are missing. */
 export type KindColorOptions = Partial<Record<MockupKind, GarmentColor[]>>;
 
-const COLORS_HINT = "Los colores salen de las variantes «Color» del producto base. Destildá los colores donde el diseño no queda bien.";
+const COLORS_HINT = "Los colores salen de la configuración de cada soporte. Destildá los colores donde el diseño no queda bien.";
 
 const ACCEPT = ".png,.jpg,.jpeg,.webp,.psd";
 const FILE_HINT =

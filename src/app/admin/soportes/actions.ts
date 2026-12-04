@@ -4,12 +4,30 @@ import { revalidatePath } from "next/cache";
 import { isMockupKind, MOCKUP_KIND_LABELS } from "@/lib/designs/kinds";
 import { isTemplateSlot, MOCKUP_TONES, type TemplateSlot } from "@/lib/designs/mockups";
 import { catalogChanged, dataError, formValues, requireAdmin, type AdminFormState } from "@/server/admin/guard";
-import { getDesignRepository, getMockupTemplateRepository } from "@/server/admin/session";
+import { getDesignRepository, getMockupTemplateRepository, getSupportRepository } from "@/server/admin/session";
+import { parseSupportInput } from "@/server/designs/supports";
 import { deleteMediaFile, readMediaFile, saveMediaFile } from "@/server/media/disk";
 import { hasMediaStorage } from "@/server/media/public-files";
 import { UNKNOWN_SLOT } from "@/server/mockups/templates-repository";
 import { resetTemplate, updateTemplateArea, updateTemplateGarment, uploadTemplatePhoto, type TemplateFlowDeps } from "@/server/mockups/template-flow";
 import { TemplatePhotoError } from "@/server/mockups/warp";
+
+/** Price, sizes and colors of a support, shared by every design sold on it. */
+export async function saveSupportAction(_state: AdminFormState, form: FormData): Promise<AdminFormState> {
+  const admin = await requireAdmin();
+  const values = formValues(form);
+  const kind = values.kind;
+  if (!isMockupKind(kind)) return { error: "Ese tipo de soporte no existe.", values };
+  const parsed = parseSupportInput(values);
+  if (!parsed.ok) return { fields: parsed.errors, values };
+  try {
+    await getSupportRepository().saveSupport(admin, kind, parsed.value);
+  } catch (error) {
+    return dataError(error, values);
+  }
+  catalogChanged("/admin/soportes", "/disenos");
+  return { ok: `${MOCKUP_KIND_LABELS[kind]}: precio y opciones guardados.`, values };
+}
 
 /** Links a product to a base kind (Remera, Taza…), or unlinks it with an empty value. */
 export async function saveMockupBaseAction(_state: AdminFormState, form: FormData): Promise<AdminFormState> {

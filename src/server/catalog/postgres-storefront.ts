@@ -1,5 +1,6 @@
 import type { Category } from "../../data/categories.ts";
 import { themes, type Product, type ProductImage, type ProductVariant, type ThemeId } from "../../data/products.ts";
+import { SUPPORT_CATEGORY } from "../../lib/designs/supports.ts";
 import { effectivePriceMinor, saleActive, saleOf } from "../../lib/pricing.ts";
 import type { QueryFn } from "../customers/repository.ts";
 
@@ -108,7 +109,8 @@ type CategoryRow = { id: string; label: string; tagline: string; description: st
 /** Visible categories in display order. */
 export async function listStorefrontCategories(sql: QueryFn): Promise<Category[]> {
   const rows = (await sql.query(
-    "SELECT id, label, tagline, description, image_url FROM categories WHERE active ORDER BY sort_order, label",
+    "SELECT id, label, tagline, description, image_url FROM categories WHERE active AND id <> $1 ORDER BY sort_order, label",
+    [SUPPORT_CATEGORY],
   )) as CategoryRow[];
   return rows.map((row) => ({
     id: row.id,

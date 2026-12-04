@@ -17,7 +17,7 @@ Status: specified, not started. Open question: where a design's price comes from
 
 - T1 (S6) larger input images. Route: inline. Status: implemented (RED then GREEN, tests/large-images.test.mjs); full checks running. Risk: item 2 (raised pixel limit on a public upload); independent verifier pending before production.
 - T2 (S5) front and back on Custom Lab T-shirts. Route: inline. Status: implemented (tests/lab-tshirt.test.mjs 12/12 with T1); full checks running; not yet seen in a browser.
-- T3 (S1, S4) designs sell on supports configured once (price, sizes, colors), no base product. Route: inline. Status: pending.
+- T3 (S1, S4) designs sell on supports configured once (price, sizes, colors), no base product. Route: inline. Status: done (tests/supports.test.mjs; npm test 1106/1106, lint, build); not yet seen in a browser. Risk: item 6 (admin form not covered by tests).
 - T4 (S2) shared categories and subcategories for products and designs. Route: inline. Status: pending.
 - T5 (S3) store filters by category, subcategory and product type. Route: inline. Status: pending.
 
