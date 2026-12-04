@@ -16,12 +16,13 @@ const nextConfig: NextConfig = {
   experimental: {
     serverActions: {
       // Uploads go through Server Actions. On the VPS there is no 4.5 MB platform cap:
-      // Custom Lab originals can reach 15 MB (each upload validator keeps its own limit).
-      bodySizeLimit: "16mb",
+      // admin designs can reach 50 MB (each upload validator keeps its own limit, and
+      // src/proxy.ts keeps everyone else at 16 MB).
+      bodySizeLimit: "52mb",
     },
     // src/proxy.ts runs on every page, /admin included, and Next.js truncates proxied
     // request bodies above this size (10 MB by default): keep it at the Server Action limit.
-    proxyClientMaxBodySize: "16mb",
+    proxyClientMaxBodySize: "52mb",
   },
   // The dashboard is /admin; /admin/inicio was its address during stage 1.
   async redirects() {

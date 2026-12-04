@@ -1,5 +1,6 @@
 import { getSessionCookie } from "better-auth/cookies";
 import { NextResponse, type NextRequest } from "next/server";
+import { bodyTooLarge } from "@/lib/body-limit";
 import { isAuthEnabled } from "@/server/auth/config";
 import { getSql, hasDatabase } from "@/server/db/client";
 import { PREVIEW_COOKIE, verifyPreviewToken } from "@/server/preview";
@@ -8,9 +9,9 @@ import { createStoreStatusRepository, envClosed, isStoreClosed } from "@/server/
 /** Open or closed (set from /admin/ajustes; SUBLIME_MAINTENANCE until then). */
 const storeClosed = () => (hasDatabase() ? isStoreClosed(() => createStoreStatusRepository(getSql()).get()) : Promise.resolve(envClosed()));
 
-/** Paths that keep working during maintenance: the admin panel, what it needs to sign in, and the consumer's own unsubscribe page. */
+/** Paths that keep working during maintenance: the admin panel, what it needs to sign in, and the consumer's own pages (unsubscribe, withdrawal). */
 const OPEN_DURING_MAINTENANCE =
-  /^\/(mantenimiento|vista-previa|admin|cuenta|recuperar|restablecer|verificar-email|baja|api\/auth|api\/admin|api\/internal|api\/mercadopago|media)(\/|$)/;
+  /^\/(mantenimiento|vista-previa|admin|cuenta|recuperar|restablecer|verificar-email|baja|arrepentimiento|api\/auth|api\/admin|api\/internal|api\/mercadopago|media)(\/|$)/;
 
 /** Account area and admin panel: signed-out visitors go to the sign-in page. */
 const NEEDS_SESSION = /^\/(admin(\/.*)?|cuenta|cuenta\/(direcciones|contrasena)(\/.*)?)$/;
@@ -28,6 +29,9 @@ const NEEDS_SESSION = /^\/(admin(\/.*)?|cuenta|cuenta\/(direcciones|contrasena)(
  */
 export default async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  if (bodyTooLarge(pathname, request.headers.get("content-length"), Boolean(getSessionCookie(request)))) {
+    return new NextResponse("El archivo es demasiado grande.", { status: 413 });
+  }
 
   const previewing = () => verifyPreviewToken(request.cookies.get(PREVIEW_COOKIE)?.value, process.env.BETTER_AUTH_SECRET);
   if (!OPEN_DURING_MAINTENANCE.test(pathname) && (await storeClosed()) && !previewing()) {

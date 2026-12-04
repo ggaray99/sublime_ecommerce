@@ -5,6 +5,7 @@ import { writePsdBuffer } from "ag-psd";
 import sharp from "sharp";
 import nextConfig from "../next.config.ts";
 import { DESIGN_MAX_BYTES, formatFileSize, precheckDesignFile } from "../src/lib/designs/upload.ts";
+import { bodyTooLarge } from "../src/lib/body-limit.ts";
 import { checkDesignFile, DesignFileError, prepareDesignFile, PREVIEW_MAX_PX } from "../src/server/designs/files.ts";
 
 const transparentPng = (width, height) =>
@@ -76,13 +77,13 @@ describe("checking a design file right after it is picked", () => {
     assert.deepEqual(await checkDesignFile(new TextEncoder().encode("<svg/>")), { ok: false, error: "Formato no admitido: subí un PNG, JPG, WebP o PSD." });
   });
 
-  it("refuses a wrong extension, an empty file or one over 15 MB before uploading it", () => {
+  it("refuses a wrong extension, an empty file or one over 50 MB before uploading it", () => {
     assert.equal(precheckDesignFile({ name: "Logo.PNG", size: 2048 }), null);
-    assert.equal(precheckDesignFile({ name: "arte.psd", size: 15 * 1024 * 1024 }), null);
+    assert.equal(precheckDesignFile({ name: "arte.psd", size: 50 * 1024 * 1024 }), null);
     assert.equal(precheckDesignFile({ name: "logo.svg", size: 2048 }), "Formato no admitido: subí un PNG, JPG, WebP o PSD.");
     assert.equal(precheckDesignFile({ name: "logo", size: 2048 }), "Formato no admitido: subí un PNG, JPG, WebP o PSD.");
     assert.equal(precheckDesignFile({ name: "logo.png", size: 0 }), "El archivo está vacío.");
-    assert.equal(precheckDesignFile({ name: "logo.png", size: 15 * 1024 * 1024 + 1 }), "El archivo supera los 15 MB.");
+    assert.equal(precheckDesignFile({ name: "logo.png", size: 50 * 1024 * 1024 + 1 }), "El archivo supera los 50 MB.");
   });
 
   it("shows file sizes in KB or MB", () => {
@@ -102,5 +103,13 @@ describe("upload size limits", () => {
     assert.ok(proxyClientMaxBodySize, "proxyClientMaxBodySize must be set (default 10 MB is below the design limit)");
     assert.ok(bytes(proxyClientMaxBodySize) > DESIGN_MAX_BYTES);
     assert.ok(bytes(serverActions.bodySizeLimit) > DESIGN_MAX_BYTES);
+  });
+
+  it("keeps the large limit for signed-in admin requests only", () => {
+    assert.equal(bodyTooLarge("/admin/disenos/nuevo", String(50 * MB), true), false);
+    assert.equal(bodyTooLarge("/admin/disenos/nuevo", String(50 * MB), false), true);
+    assert.equal(bodyTooLarge("/encargos", String(50 * MB), true), true);
+    assert.equal(bodyTooLarge("/encargos", String(15 * MB + 100_000), false), false);
+    assert.equal(bodyTooLarge("/checkout", null, false), false);
   });
 });

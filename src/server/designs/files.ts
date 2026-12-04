@@ -70,7 +70,7 @@ async function flattenPsd(bytes: Uint8Array): Promise<Sharp> {
 /** Validates and converts an upload. Throws DesignFileError with a message for the admin. */
 export async function prepareDesignFile(bytes: Uint8Array): Promise<PreparedDesign> {
   if (!bytes.length) throw new DesignFileError("El archivo está vacío.");
-  if (bytes.length > MAX_DESIGN_BYTES) throw new DesignFileError("El archivo supera los 15 MB.");
+  if (bytes.length > MAX_DESIGN_BYTES) throw new DesignFileError("El archivo supera los 50 MB.");
   const format = sniff(bytes);
   if (!format) throw new DesignFileError("Formato no admitido: subí un PNG, JPG, WebP o PSD.");
 

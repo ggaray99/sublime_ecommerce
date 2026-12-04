@@ -144,7 +144,7 @@ function DesignFileField({ state, label, required }: { state: AdminFormState; la
         aria-describedby={[`${id}-hint`, picked ? `${id}-check` : serverError ? `${id}-error` : ""].filter(Boolean).join(" ")}
       />
       <p className="field__hint" id={`${id}-hint`}>
-        {FILE_HINT} Hasta 15 MB.
+        {FILE_HINT} Hasta 50 MB.
       </p>
       {picked ? (
         <div className="design-upload__picked">

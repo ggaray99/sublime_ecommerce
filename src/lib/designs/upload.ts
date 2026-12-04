@@ -2,7 +2,7 @@
  * Design upload rules the admin's browser can check as soon as a file is picked.
  * The server checks everything again (src/server/designs/files.ts).
  */
-export const DESIGN_MAX_BYTES = 15 * 1024 * 1024;
+export const DESIGN_MAX_BYTES = 50 * 1024 * 1024;
 export const DESIGN_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp", ".psd"] as const;
 
 /** What the server answers when it checks a picked file without saving it. */
@@ -21,7 +21,7 @@ export function precheckDesignFile(file: { name: string; size: number }): string
     return "Formato no admitido: subí un PNG, JPG, WebP o PSD.";
   }
   if (!file.size) return "El archivo está vacío.";
-  if (file.size > DESIGN_MAX_BYTES) return "El archivo supera los 15 MB.";
+  if (file.size > DESIGN_MAX_BYTES) return "El archivo supera los 50 MB.";
   return null;
 }
 
