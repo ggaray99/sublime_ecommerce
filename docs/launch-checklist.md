@@ -2,7 +2,9 @@
 
 Para repasar antes de abrir la tienda. Actualizado el 2026-12-03.
 
-Desplegar el código en producción **no** abre la tienda: el mantenimiento, la indexación y el envío de emails se activan aparte.
+**Estado comprobado el 2026-12-03: la tienda de producción está abierta** (se abrió desde el Admin el 11/11; sin indexar) y todavía corre el código anterior. El código nuevo solo ofrece entregas configuradas: antes o junto con el despliegue hay que cargar el punto de retiro o las reglas de envío, o cerrar la tienda mientras se configura.
+
+Desplegar no cambia el mantenimiento, la indexación ni el envío de emails.
 
 ## 1. Configuración obligatoria (Admin de producción)
 
