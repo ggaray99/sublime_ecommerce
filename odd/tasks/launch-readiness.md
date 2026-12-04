@@ -17,6 +17,7 @@ Section numbers (§) point to the verbatim brief in L1, which is the authoritati
 - S7 (§9): dashboard signals backed by real data only.
 - S8 (§10): QA and launch checklist; SPF/DKIM/DMARC; maintenance and indexing untouched.
 - S9 (§11): out-of-scope items go to a later backlog.
+- S11 (L21): admin design uploads accept up to 50 MB.
 - S10 (§12): after each stage report implementation, files, migrations, commits, tests and pending decisions.
 
 ## Tasks
@@ -30,9 +31,10 @@ Section numbers (§) point to the verbatim brief in L1, which is the authoritati
 | T5 | S3 | Stage 3b: order lifecycle (preparing, ready, tracking edit, cancel paid, refund record) | delegated (parallel writer) | done, verified (PASS) | `2b56218` |
 | T6 | S4 | Stage 3c: Custom Lab (search, pagination, quote versions, balance/payments, finished, conversion, private link) | delegated (parallel writer) | done; conversion `7354d09`, verified (PASS) | `9e7b8ba` |
 | T7 | S5 | Stage 4: email system and auth flows, rate limits | delegated (parallel writer) | done, verified (PASS) | `84f24f7` |
-| T8 | S6 | Stage 5: logistics and settings | delegated writer stopped by the user; finished inline | partial: payment settings done; other admin screens pending | this commit |
-| T9 | S7 | Stage 6: dashboard and controls | inline | pending | |
-| T10 | S8, S9, S10 | Stage 7: QA, launch checklist, backlog | inline; independent verifier for high-risk units | pending | |
+| T8 | S6 | Stage 5: logistics and settings | delegated writer stopped by the user; finished inline | partial: payment settings and withdrawal done; carriers, business data and delivery switch screens pending | `51e4f0b`, dashboard commit |
+| T9 | S7 | Stage 6: dashboard and controls | delegated (parallel writer), follow-ups inline | done | dashboard commit |
+| T10 | S8, S9, S10 | Stage 7: QA, launch checklist, backlog | inline; independent verifier for high-risk units | checklist and backlog done (`docs/launch-checklist.md`); untested flows listed there | checklist commit |
+| T11 | S11 | 50 MB design uploads | inline | done | upload commit |
 
 ## Log
 
@@ -433,3 +435,6 @@ Section numbers (§) point to the verbatim brief in L1, which is the authoritati
 - **L17 (user, "avanza con eso", on the proposal to fix both texts and finish only transfer data and reservation time, inline):** added the payments form in `/admin/ajustes`, removed the footer link to the missing withdrawal page, fixed the quote notice copy, wrote `docs/launch-settings.md`. The tested T8 server work already wired to these is committed with it; carriers, business data and delivery switch have no screen; withdrawal has no public page. T9 stays uncommitted. Combined tree: 1090/1090, lint, tsc, build without DB. No RED for the form, action and copy (no UI test harness); parsing is covered by `tests/settings-logistics.test.mjs`. RDD off (clone). Risk: item 1 (migration 0036), item 2 (order and upload rate limits); no independent verifier (user asked to stop subagents). Default hold times (48 h offline) are assumptions.
 - **L18 (2026-12-03, user: "si, subilo a QA y probalo"):** `51e4f0b` pushed to `feat/vps-self-hosting`; staging deploy ok, migration 0036 applied. Browser QA: payments form (empty transfer rejected, save persists), checkout offers only enabled methods with per-method hold text, SUB-1016 (cash, 24 h hold, payment confirmed, paid cancel with restock, cancel email sent), SUB-1017 (cash, 48 h hold, order-received email sent, cancelled while pending), ready-for-pickup dialog copy fixed, footer without the withdrawal link. Order-received and payment emails of SUB-1016 were skipped as outdated (state changed within the minute; by design). Cash restored to disabled, 48 h. Not tested: transfer with account data (the owner has to type it), quote-published notice, Mercado Pago, email content in the inbox.
 - **L19 (2026-12-03, user: "los emails se ven bien y ya cargue lo de transferencia"):** owner confirmed the logo and layout in the inbox (SUB-1016 cancel email). SUB-1018 (transfer, pickup): order page shows the loaded account data and a 48 h hold; order-received email sent. Left pending; the hold expires on its own. Finding: the page asks to send the receipt but no contact channel is configured on staging.
+- **L20 (2026-12-03, user, verbatim):** "hace todo, y fijate de pasar a produccion tambien lo que falte" (on withdrawal button, new dashboard and launch checklist).
+- **L21 (2026-12-03, user, verbatim):** "algo que facu me viene diciendo hace dias y no se si te mencione, subir el rango de peso de los diseños, hoy es hasta 15mb y el a veces tiene diseños mas pesados, si se puede subir a 50 mejor". Assumption: admin design uploads only; the public Custom Lab, mockup photos and the 8000 px / 40 MP limits stay.
+- **L22:** built withdrawal page, admin list and dashboard card; T9 follow-ups; 50 MB designs with a 16 MB ceiling for everyone else in the proxy (by declared length). RED observed for the card/menu and the size limit. 1092/1092, lint, build without DB, tsc. Risk: item 2 (public form, body limit), item 5 (production deploy); no independent verifier (user asked to stop subagents).
