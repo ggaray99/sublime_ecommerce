@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
-import { defaultFilters, filterProducts, filtersToSearch, parseFilters } from "../src/lib/catalog.ts";
+import { countByCategory, defaultFilters, filterProducts, filtersToSearch, parseFilters } from "../src/lib/catalog.ts";
 import { designItem } from "../src/lib/designs/shop-items.ts";
 import { createProductMetaRepository, parseProductMeta } from "../src/server/catalog/product-meta.ts";
 import { listStorefrontProducts } from "../src/server/catalog/postgres-storefront.ts";
@@ -37,6 +37,13 @@ describe("store filters", () => {
   it("shows individual products and designs under a shared category and subcategory", () => {
     assert.deepEqual(ids({ category: "boca" }), ["design-d1", "remera-paredes", "sticker-escudo"]);
     assert.deepEqual(ids({ subcategory: "paredes" }), ["design-d1", "remera-paredes"]);
+  });
+
+  it("counts a category like the store lists it: products and designs", () => {
+    const count = countByCategory(items);
+    assert.equal(count.get("boca"), ids({ category: "boca" }).length);
+    assert.equal(count.get("otros"), 1);
+    assert.equal(count.get("vacia"), undefined);
   });
 
   it("filters by product: a type also lists the designs that can be ordered as it", () => {

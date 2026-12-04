@@ -137,6 +137,13 @@ export function filterProducts(products: readonly Product[], filters: CatalogFil
   }
 }
 
+/** How many shop items (products and designs) each category has. */
+export function countByCategory(items: readonly Pick<Product, "category">[]): Map<string, number> {
+  const count = new Map<string, number>();
+  for (const item of items) count.set(item.category, (count.get(item.category) ?? 0) + 1);
+  return count;
+}
+
 export function relatedProducts(products: readonly Product[], product: Product, limit = 4): Product[] {
   const others = products.filter((candidate) => candidate.id !== product.id);
   const score = (candidate: Product) =>

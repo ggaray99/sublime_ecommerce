@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
+import { shopDesigns } from "@/app/disenos/offer";
 import { PageIntro } from "@/components/page-intro";
-import { getStorefrontCategories, getStorefrontProducts } from "@/server/storefront";
+import { countByCategory } from "@/lib/catalog";
+import { getShopProducts, getStorefrontCategories, getStorefrontDesigns, getStorefrontProducts } from "@/server/storefront";
 
 export const metadata: Metadata = {
   title: "Categorías",
@@ -11,7 +13,9 @@ export const metadata: Metadata = {
 };
 
 export default async function CategoriasPage() {
-  const [products, categories] = await Promise.all([getStorefrontProducts(), getStorefrontCategories()]);
+  const [products, categories, designs, catalog] = await Promise.all([getShopProducts(), getStorefrontCategories(), getStorefrontDesigns(), getStorefrontProducts()]);
+  // The same items each category page lists.
+  const counts = countByCategory([...products, ...shopDesigns(designs, catalog).items]);
   return (
     <main id="contenido" className="page page--light">
       <PageIntro kicker="Formatos" title="CATEGORÍAS." tone="light">
@@ -19,7 +23,7 @@ export default async function CategoriasPage() {
       </PageIntro>
       <ul className="category-list">
         {categories.map((category) => {
-          const count = products.filter((product) => product.category === category.id).length;
+          const count = counts.get(category.id) ?? 0;
           return (
             <li key={category.id} className="category-row">
               <Image src={category.image} alt="" width={800} height={800} sizes="(max-width: 767px) 100vw, 320px" />
