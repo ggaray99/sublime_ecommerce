@@ -9,6 +9,10 @@ import { PROVINCES } from "@/server/customers/validation";
 import { getShippingRepository, ordersAvailable } from "@/server/orders/session";
 import { onlinePaymentsAvailable } from "@/server/payments/session";
 import { getStorefrontDesigns, getStorefrontProducts } from "@/server/storefront";
+import { parseEmailConfig } from "@/server/email/config";
+import { durationLabel, paymentOffer, reservationMinutes, type PaymentKind } from "@/server/settings/payments";
+import { getPaymentSettingsRepository } from "@/server/settings/session";
+import { pickupOffered, shippingOffered } from "@/server/shipping/rules";
 import { toCartDesign } from "@/lib/cart";
 import { forClient } from "@/lib/catalog";
 
@@ -26,24 +30,32 @@ async function RealCheckout() {
   const catalog = products.map((product) => forClient(product));
   const customer = await getCurrentCustomer().catch(() => null);
   const shipping = getShippingRepository();
-  const [addresses, shippingRules, pickup, onlinePayment] = await Promise.all([
+  const [addresses, shippingRules, delivery, pickup, onlineConnected, payments] = await Promise.all([
     customer ? getCustomerRepository().listAddresses(customer.id) : Promise.resolve([]),
     shipping.listRules({ activeOnly: true }),
+    shipping.getDelivery(),
     shipping.getPickup(),
     onlinePaymentsAvailable(),
+    getPaymentSettingsRepository().get(),
   ]);
+  const hold = (kind: PaymentKind) => durationLabel(reservationMinutes(payments, kind));
   return (
     <CheckoutForm
       catalog={catalog}
       designs={designs.map(toCartDesign)}
-      onlinePayment={onlinePayment}
+      offer={paymentOffer(payments, { onlineConnected, pickupOffered: pickupOffered(pickup) })}
+      // Only durations reach the browser; the transfer data shows on the order page.
+      holds={{ online: hold("online"), coordinate: hold("coordinate"), transfer: hold("transfer"), cash: hold("cash") }}
+      emails={parseEmailConfig().mode === "resend"}
       signedIn={Boolean(customer)}
       prefill={{ name: customer?.fullName ?? "", email: customer?.email ?? "", phone: customer?.phone ?? "" }}
       // The default address comes first and is pre-selected.
       addresses={addresses}
       provinces={PROVINCES}
       shippingRules={shippingRules}
+      shippingOn={shippingOffered(shippingRules, delivery.shipping)}
       pickup={pickup}
+      pickupOn={pickupOffered(pickup)}
     />
   );
 }

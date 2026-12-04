@@ -38,7 +38,7 @@ export async function sendQuoteAction(_state: AdminFormState, form: FormData): P
     return refused(error, id, values);
   }
   changed(id);
-  return { ok: "Presupuesto publicado en la página del encargo. Todavía no se envían emails: copiá el enlace privado y mandáselo al cliente.", values };
+  return { ok: "Presupuesto publicado en la página del encargo. El aviso por email sale solo si el envío de emails está configurado (ver Emails); si no, copiá el enlace privado y mandáselo al cliente.", values };
 }
 
 const INTENTS = {

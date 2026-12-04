@@ -4,6 +4,10 @@ import { createContactRepository, DEFAULT_CONTACT, type ContactSettings } from "
 import { createInstallmentsRepository, DEFAULT_INSTALLMENTS, type InstallmentsSettings } from "./installments.ts";
 import { createLabPricingRepository } from "./lab-pricing.ts";
 import { createPagesRepository, mergeInfoPage, type InfoPageSlug } from "./pages.ts";
+import { createBusinessRepository, DEFAULT_BUSINESS, type BusinessData } from "./business.ts";
+import { createPaymentSettingsRepository } from "./payments.ts";
+import { createCarrierRepository } from "../shipping/carriers.ts";
+import { createWithdrawalRepository } from "../orders/withdrawals.ts";
 import { infoPages, type InfoPageContent } from "../../data/site.ts";
 import { createStoreStatusRepository } from "../store-status.ts";
 import { DEFAULT_LAB_PRICING, type LabPricing } from "../../lib/lab/pricing.ts";
@@ -26,6 +30,22 @@ export async function getContactSettings(): Promise<ContactSettings> {
 }
 
 export const getPagesRepository = () => createPagesRepository(getSql());
+export const getPaymentSettingsRepository = () => createPaymentSettingsRepository(getSql());
+export const getCarrierRepository = () => createCarrierRepository(getSql());
+export const getWithdrawalRepository = () => createWithdrawalRepository(getSql());
+export const getBusinessRepository = () => createBusinessRepository(getSql());
+
+/** Legal data of the business for public pages; empty where there is no database. */
+export async function getBusinessData(): Promise<BusinessData> {
+  "use cache";
+  cacheTag(SETTINGS_TAG);
+  if (!hasDatabase()) {
+    cacheLife("max");
+    return DEFAULT_BUSINESS;
+  }
+  cacheLife("hours");
+  return getBusinessRepository().get();
+}
 
 /** An informational page with the text saved from /admin/ajustes, or the default text. */
 export async function getInfoPage(slug: InfoPageSlug): Promise<InfoPageContent> {

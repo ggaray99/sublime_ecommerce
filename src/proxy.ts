@@ -8,7 +8,7 @@ import { createStoreStatusRepository, envClosed, isStoreClosed } from "@/server/
 /** Open or closed (set from /admin/ajustes; SUBLIME_MAINTENANCE until then). */
 const storeClosed = () => (hasDatabase() ? isStoreClosed(() => createStoreStatusRepository(getSql()).get()) : Promise.resolve(envClosed()));
 
-/** Paths that keep working during maintenance: the admin panel and what it needs to sign in. */
+/** Paths that keep working during maintenance: the admin panel, what it needs to sign in, and the consumer's own unsubscribe page. */
 const OPEN_DURING_MAINTENANCE =
   /^\/(mantenimiento|vista-previa|admin|cuenta|recuperar|restablecer|verificar-email|baja|api\/auth|api\/admin|api\/internal|api\/mercadopago|media)(\/|$)/;
 

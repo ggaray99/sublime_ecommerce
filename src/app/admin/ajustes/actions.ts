@@ -8,8 +8,9 @@ import { createPreviewToken, PREVIEW_COOKIE, PREVIEW_DAYS, PREVIEW_FLAG_COOKIE }
 import { parseContact } from "@/server/settings/contact";
 import { isInfoPageSlug, parsePageContent } from "@/server/settings/pages";
 import { COMMERCIAL_TAG } from "@/server/commercial";
-import { getContactRepository, getInstallmentsRepository, getLabPricingRepository, getPagesRepository, getStoreStatusRepository, SETTINGS_TAG } from "@/server/settings/session";
+import { getContactRepository, getInstallmentsRepository, getLabPricingRepository, getPagesRepository, getPaymentSettingsRepository, getStoreStatusRepository, SETTINGS_TAG } from "@/server/settings/session";
 import { parseInstallments } from "@/server/settings/installments";
+import { parsePaymentSettings } from "@/server/settings/payments";
 import { parseLabPricing } from "@/server/settings/lab-pricing";
 import { forgetStoreStatus } from "@/server/store-status";
 
@@ -90,4 +91,17 @@ export async function saveInstallmentsAction(_state: AdminFormState, form: FormD
   updateTag(COMMERCIAL_TAG);
   revalidatePath("/admin/ajustes");
   return { ok: parsed.value.enabled ? "Cuotas guardadas. Ya se muestran debajo de los precios." : "Cuotas desactivadas: la tienda no las muestra.", values };
+}
+
+export async function savePaymentsAction(_state: AdminFormState, form: FormData): Promise<AdminFormState> {
+  const admin = await requireAdmin();
+  // An unchecked box is not sent: keep it as "off" so the form shows what was submitted.
+  const checks = ["mercadoPagoEnabled", "transferEnabled", "cashEnabled", "coordinateEnabled"].map((key) => [key, form.get(key) ? "on" : "off"]);
+  const values: Record<string, string> = { ...formValues(form), ...Object.fromEntries(checks) };
+  const parsed = parsePaymentSettings(values);
+  if (!parsed.ok) return { fields: parsed.errors, values };
+  await getPaymentSettingsRepository().save(admin, parsed.value);
+  updateTag(COMMERCIAL_TAG);
+  revalidatePath("/admin/ajustes");
+  return { ok: "Medios de pago guardados. Los pedidos nuevos usan estos datos y tiempos.", values };
 }

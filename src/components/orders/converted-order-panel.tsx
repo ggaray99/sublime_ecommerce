@@ -17,7 +17,7 @@ export function ConvertedOrderPanel({ order, request }: { order: Order; request:
             <strong>
               Ya registramos {formatMinor(request.paidMinor)} de {formatMinor(request.quoteMinor ?? 0)}. Saldo pendiente: {formatMinor(pendingMinor(request))}.
             </strong>{" "}
-            Coordinamos el pago con vos: este pedido no se paga desde esta página.
+            El saldo se acuerda directamente con la tienda: este pedido no se paga desde esta página.
           </p>
           <p>El detalle de los pagos está en tu {link}.</p>
         </>

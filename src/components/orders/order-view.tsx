@@ -185,7 +185,7 @@ export function OrderSummary({ order, designFiles = false, mockups }: { order: O
           </tr>
         </tfoot>
       </table>
-      {order.paymentPreference === "transfer" && <p className="muted">Pago elegido: transferencia o efectivo.</p>}
+      {order.paymentPreference !== "any" && <p className="muted">Pago elegido: {order.paymentPreference === "cash" ? "efectivo al retirar" : "transferencia"}.</p>}
       {order.notes && <p className="muted">Comentarios: {order.notes}</p>}
     </div>
   );

@@ -15,7 +15,11 @@ export type CommercialInfo = {
   installments: { count: number; minAmount: number } | null;
   /** Customers can pay online with Mercado Pago. */
   mercadoPago: boolean;
+  /** Offline methods on offer ("Transferencia", "Efectivo"…): null = none; absent = both. */
+  offline?: string | null;
 };
+
+const offlineLabel = (info: CommercialInfo) => (info.offline === undefined ? "Transferencia o efectivo" : info.offline);
 
 export const NO_COMMERCIAL_INFO: CommercialInfo = { transfer: null, freeShipping: null, installments: null, mercadoPago: false };
 
@@ -34,11 +38,12 @@ export function commercialLines(price: number | null, info: CommercialInfo): str
   const lines: string[] = [];
   if (info.transfer) {
     const { percent, minSubtotal } = info.transfer;
+    const how = (offlineLabel(info) ?? "Transferencia o efectivo").toLowerCase();
     // Under the minimum purchase the checkout would not discount this product alone: show only the condition.
     if (!minSubtotal || price >= minSubtotal) {
-      lines.push(`${formatPrice(Math.round((price * (100 - percent)) / 100))} con transferencia o efectivo`);
+      lines.push(`${formatPrice(Math.round((price * (100 - percent)) / 100))} con ${how}`);
     }
-    lines.push(`${percent} % de descuento pagando con transferencia o efectivo${fromSuffix(minSubtotal)}`);
+    lines.push(`${percent} % de descuento pagando con ${how}${fromSuffix(minSubtotal)}`);
   }
   if (info.installments && price >= info.installments.minAmount) {
     const { count } = info.installments;
@@ -50,14 +55,15 @@ export function commercialLines(price: number | null, info: CommercialInfo): str
   return lines;
 }
 
-/** Payment methods on offer: transfer or cash always; Mercado Pago and installments only when enabled. */
+/** Payment methods on offer: only the ones the shop enabled. */
 export function paymentMethodLines(info: CommercialInfo): string[] {
   const lines: string[] = [];
   if (info.mercadoPago) lines.push("Mercado Pago: tarjetas de crédito y débito, dinero en cuenta");
   if (info.installments) {
     lines.push(`${info.installments.count} cuotas sin interés con tarjeta de crédito${fromSuffix(info.installments.minAmount)}`);
   }
-  lines.push(info.transfer ? `Transferencia o efectivo: ${info.transfer.percent} % de descuento${fromSuffix(info.transfer.minSubtotal)}` : "Transferencia o efectivo");
+  const offline = offlineLabel(info);
+  if (offline) lines.push(info.transfer ? `${offline}: ${info.transfer.percent} % de descuento${fromSuffix(info.transfer.minSubtotal)}` : offline);
   return lines;
 }
 

@@ -8,6 +8,7 @@ import { confirmManualPayment } from "@/server/orders/manual-payment";
 import { ORDER_COMMANDS, runOrderCommand, type OrderCommand } from "@/server/orders/order-commands";
 import { OrderError } from "@/server/orders/repository";
 import { getOrderRepository } from "@/server/orders/session";
+import { getCarrierRepository } from "@/server/settings/session";
 import { createAnomalyRepository } from "@/server/payments/anomalies";
 import { CATALOG_TAG } from "@/server/storefront";
 
@@ -27,7 +28,8 @@ export async function orderAction(_state: AdminFormState, form: FormData): Promi
   let ok: string;
   try {
     if (isCommand(intent)) {
-      const result = await runOrderCommand(orders, admin.email, intent, formValues(form));
+      const carriers = intent === "ship" || intent === "tracking" ? await getCarrierRepository().list() : [];
+      const result = await runOrderCommand(orders, admin.email, intent, formValues(form), carriers);
       if (!result.ok) return result;
       ok = result.ok;
     } else if (intent === "confirm") {

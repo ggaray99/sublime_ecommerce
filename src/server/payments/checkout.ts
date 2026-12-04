@@ -10,11 +10,11 @@ type PayableOrder = Pick<
 >;
 
 /**
- * Pending, not reserved for transfer, with time left and a known total (shipping priced).
+ * Pending, not reserved for transfer or cash, with time left and a known total (shipping priced).
  * Never for an order converted from a request: part of its total may already be paid.
  */
 export function canPayOnline(order: PayableOrder, now = new Date()): boolean {
-  if (order.customRequestId || order.status !== "pending_payment" || order.paymentPreference === "transfer") return false;
+  if (order.customRequestId || order.status !== "pending_payment" || order.paymentPreference !== "any") return false;
   if (order.expiresAt.getTime() - now.getTime() < MIN_REMAINING_MS) return false;
   return !(order.delivery.method === "shipping" && order.shippingMinor === null);
 }

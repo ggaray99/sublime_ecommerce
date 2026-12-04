@@ -2,6 +2,7 @@ import { formatPrice } from "../../lib/format.ts";
 import type { AdminFormState } from "../admin/guard.ts";
 import { normalizeText, parsePaidCancel, parseRefund, parseTracking } from "./lifecycle-fields.ts";
 import { OrderError, type OrderRepository } from "./repository.ts";
+import { trackingUrlFor, type Carrier } from "../shipping/carriers.ts";
 
 /*
  * The logistic, cancel and refund actions of one order, from the form values to
@@ -21,7 +22,14 @@ export async function runOrderCommand(
   actor: string,
   command: OrderCommand,
   values: Record<string, string | undefined>,
+  /** Configured carriers: their official template fills an empty tracking link. */
+  carriers: readonly Carrier[] = [],
 ): Promise<AdminFormState> {
+  const tracked = () => {
+    const parsed = parseTracking(values);
+    if (parsed.ok && !parsed.value.url) parsed.value.url = trackingUrlFor(carriers, parsed.value.carrier, parsed.value.code);
+    return parsed;
+  };
   const id = values.orderId ?? "";
   const note = normalizeText(values.note).slice(0, 500);
   try {
@@ -35,13 +43,13 @@ export async function runOrderCommand(
         return { ok: changed ? "Pedido listo para retirar." : "El pedido ya estaba listo para retirar: no se guardó nada nuevo." };
       }
       case "ship": {
-        const tracking = parseTracking(values);
+        const tracking = tracked();
         if (!tracking.ok) return { fields: tracking.fields };
         await orders.markShipped(actor, id, tracking.value, note);
         return { ok: "Pedido marcado como enviado." };
       }
       case "tracking": {
-        const tracking = parseTracking(values);
+        const tracking = tracked();
         if (!tracking.ok) return { fields: tracking.fields };
         const { changed } = await orders.updateTracking(actor, id, tracking.value, note);
         return { ok: changed ? "Seguimiento corregido." : "No hubo cambios en el seguimiento: no se guardó nada." };

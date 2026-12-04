@@ -68,7 +68,7 @@ export function orderTimelineEntries(events: readonly OrderEvent[], method: Deli
 
 /** What the customer chose at checkout. */
 export const paymentPreferenceLabel = (preference: Order["paymentPreference"]): string =>
-  preference === "transfer" ? "Transferencia" : "Mercado Pago o transferencia";
+  preference === "transfer" ? "Transferencia" : preference === "cash" ? "Efectivo al retirar" : "Mercado Pago o transferencia";
 
 // Checkout Pro (Orders API) and classic payment statuses, as stored in payments.status.
 const MERCADOPAGO_STATUS: Record<string, string> = {

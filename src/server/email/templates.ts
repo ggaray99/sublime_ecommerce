@@ -71,6 +71,8 @@ export type OrderFacts = {
   /** null when nothing expires (an order made from a custom request). */
   expiresAt: Date | null;
   transfer: boolean;
+  /** How a pending order gets paid, from the settings at send time (payment-guidance.ts). */
+  payment?: { text: string; rows: [string, string][]; notes: string; contacts: string[] };
 };
 
 const orderLink = (order: OrderFacts) => link("Ver mi pedido", order.url);
@@ -83,12 +85,23 @@ export function orderReceived(order: OrderFacts): Composed {
   const state =
     order.status === "pending_payment"
       ? `El pago está pendiente${order.expiresAt ? `: reservamos el stock hasta el ${argentinaDate(order.expiresAt)}` : ""}. ${
-          order.transfer ? "Elegiste transferencia: coordinamos los datos con vos." : "En la página del pedido vas a ver cómo seguir con el pago."
+          order.payment?.text ?? "En la página del pedido vas a ver cómo seguir con el pago."
         }`
       : order.status === "expired"
         ? "La reserva de stock venció sin un pago confirmado. Si ya pagaste, escribinos."
         : "Podés ver el estado actualizado en la página del pedido.";
-  return build(`Recibimos tu pedido ${order.number}`, order.name, [{ text: state }, ...orderSummary(order), orderLink(order)]);
+  const payment = order.status === "pending_payment" ? order.payment : undefined;
+  return build(`Recibimos tu pedido ${order.number}`, order.name, [{ text: state }, ...orderSummary(order), ...paymentBlocks(order, payment), orderLink(order)]);
+}
+
+/** The shop's own payment data and contact channels; the order number identifies the payment. */
+function paymentBlocks(order: OrderFacts, payment: OrderFacts["payment"]): EmailBlock[] {
+  if (!payment) return [];
+  const blocks: EmailBlock[] = [];
+  if (payment.rows.length) blocks.push({ details: order.transfer ? [...payment.rows, ["Referencia", order.number]] : payment.rows });
+  if (payment.notes) blocks.push({ text: payment.notes });
+  if (payment.contacts.length) blocks.push({ text: "Contacto de la tienda:" }, { items: payment.contacts });
+  return blocks;
 }
 
 export const orderPaid = (order: OrderFacts) =>
@@ -100,7 +113,7 @@ export const orderPaid = (order: OrderFacts) =>
 
 export const orderReview = (order: OrderFacts) =>
   build(`Estamos revisando tu pedido ${order.number}`, order.name, [
-    { text: "Registramos tu pago, pero la reserva había vencido y tenemos que revisar el stock. Nos vamos a comunicar para resolverlo: reposición, demora o devolución. No vuelvas a pagar." },
+    { text: "Registramos tu pago, pero la reserva había vencido y tenemos que revisar el stock. Hay que resolverlo con vos (reposición, demora o devolución): si querés adelantarte, escribinos. No vuelvas a pagar." },
     orderLink(order),
   ]);
 

@@ -1,9 +1,10 @@
 "use client";
 
 import { useActionState } from "react";
-import { saveContactAction, saveInstallmentsAction, saveLabPricingAction, savePageAction } from "@/app/admin/ajustes/actions";
+import { saveContactAction, saveInstallmentsAction, saveLabPricingAction, savePageAction, savePaymentsAction } from "@/app/admin/ajustes/actions";
 import type { ContactSettings } from "@/server/settings/contact";
 import { MAX_SECTIONS, type PageText } from "@/server/settings/pages";
+import { OFFLINE_HOURS, ONLINE_MINUTES, type PaymentSettings } from "@/server/settings/payments";
 import type { AdminFormState } from "@/server/admin/guard";
 import { Checkbox, Field, Status } from "./forms";
 
@@ -131,6 +132,46 @@ export function InstallmentsForm({ initial }: { initial: InstallmentsValues }) {
       </div>
       <button type="submit" className="btn btn--coal" disabled={pending}>
         {pending ? "Guardando…" : "Guardar cuotas"}
+      </button>
+    </form>
+  );
+}
+
+export function PaymentsForm({ settings }: { settings: PaymentSettings }) {
+  const [state, action, pending] = useActionState<AdminFormState, FormData>(savePaymentsAction, {});
+  const { transfer, reservation } = settings;
+  const value = (key: string, fallback: string | number) => state.values?.[key] ?? String(fallback);
+  const check = (name: string, label: string, saved: boolean, hint: string) => {
+    const checked = state.values ? state.values[name] === "on" : saved;
+    return <Checkbox key={`${name}-${checked}`} name={name} label={label} defaultChecked={checked} hint={hint} />;
+  };
+  const hours = `De ${OFFLINE_HOURS.min} a ${OFFLINE_HOURS.max} horas`;
+  return (
+    <form action={action} className="quote-form" noValidate>
+      <Status state={state} />
+      <h3>Transferencia bancaria</h3>
+      {check("transferEnabled", "Ofrecer transferencia", transfer.enabled, "Necesita titular y CBU/CVU o alias.")}
+      <div className="form-grid">
+        <Field name="holder" label="Titular de la cuenta" state={state} defaultValue={value("holder", transfer.holder)} />
+        <Field name="bank" label="Banco o billetera" state={state} defaultValue={value("bank", transfer.bank)} />
+        <Field name="cbu" label="CBU o CVU" state={state} defaultValue={value("cbu", transfer.cbu)} inputMode="numeric" hint="22 números" />
+        <Field name="alias" label="Alias" state={state} defaultValue={value("alias", transfer.alias)} />
+        <Field name="cuit" label="CUIT" state={state} defaultValue={value("cuit", transfer.cuit)} hint="Opcional" />
+      </div>
+      <Field name="transferNotes" label="Indicaciones para quien transfiere" state={state} defaultValue={value("transferNotes", transfer.notes)} hint="Opcional. Ej.: a dónde mandar el comprobante" multiline />
+      <h3>Otros medios</h3>
+      {check("mercadoPagoEnabled", "Ofrecer Mercado Pago", settings.mercadoPago.enabled, "Solo aparece si Mercado Pago está conectado en Integraciones.")}
+      {check("cashEnabled", "Ofrecer efectivo al retirar", settings.cash.enabled, "Solo aparece con retiro, cuando hay un punto de retiro cargado en Envíos.")}
+      {check("coordinateEnabled", "Permitir pedidos con el pago a coordinar", settings.coordinate.enabled, "Solo mientras Mercado Pago no se ofrece.")}
+      <h3>Tiempo de reserva del stock</h3>
+      <div className="form-grid">
+        <Field name="onlineMinutes" label="Mercado Pago (minutos)" state={state} defaultValue={value("onlineMinutes", reservation.onlineMinutes)} inputMode="numeric" hint={`De ${ONLINE_MINUTES.min} a ${ONLINE_MINUTES.max} minutos`} />
+        <Field name="transferHours" label="Transferencia (horas)" state={state} defaultValue={value("transferHours", reservation.transferHours)} inputMode="numeric" hint={hours} />
+        <Field name="cashHours" label="Efectivo (horas)" state={state} defaultValue={value("cashHours", reservation.cashHours)} inputMode="numeric" hint={hours} />
+        <Field name="coordinateHours" label="Pago a coordinar (horas)" state={state} defaultValue={value("coordinateHours", reservation.coordinateHours)} inputMode="numeric" hint={hours} />
+      </div>
+      <button type="submit" className="btn btn--coal" disabled={pending}>
+        {pending ? "Guardando…" : "Guardar medios de pago"}
       </button>
     </form>
   );

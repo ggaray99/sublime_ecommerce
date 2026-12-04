@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { OrderActions } from "@/components/admin/order-actions";
+import { getCarrierRepository } from "@/server/settings/session";
 import { OrderAnomaliesCard } from "@/components/admin/orders/anomalies-card";
 import {
   ArgentinaTime,
@@ -50,11 +51,12 @@ async function OrderAdmin({ params }: Pick<Props, "params">) {
     if (error instanceof OrderError && error.code === "not_found") notFound();
     throw error;
   });
-  const [mockups, payments, anomalies, request] = await Promise.all([
+  const [mockups, payments, anomalies, request, carriers] = await Promise.all([
     loadOrderMockups(order, repo),
     listOrderPayments(getSql(), order.id),
     createAnomalyRepository(getSql()).listForOrder(order.id),
     order.customRequestId ? getCustomRequestRepository().get(order.customRequestId) : null,
+    getCarrierRepository().list(),
   ]);
 
   const code = orderNumber(order);
@@ -118,6 +120,7 @@ async function OrderAdmin({ params }: Pick<Props, "params">) {
                   customRequestId: order.customRequestId,
                 }}
                 tracking={order.tracking}
+                carriers={carriers}
               />
               <RefundAction orderId={order.id} code={code} remainingMinor={order.paidMinor - order.refundedMinor} />
             </div>

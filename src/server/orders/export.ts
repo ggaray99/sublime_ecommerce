@@ -4,7 +4,7 @@ import { orderNumber, orderTotalMinor, type Delivery, type OrderStatus } from ".
 
 export const ORDER_CSV_COLUMNS = ["pedido", "fecha", "cliente", "email", "entrega", "estado", "pago_elegido", "items", "subtotal", "envio", "descuento", "total"] as const;
 
-const PAYMENT_LABEL: Record<string, string> = { any: "Cualquier medio", transfer: "Transferencia o efectivo" };
+const PAYMENT_LABEL: Record<string, string> = { any: "Cualquier medio", transfer: "Transferencia o efectivo", cash: "Efectivo" };
 
 /** Argentina has no DST: UTC−3 all year (same as the panel's dates). */
 export const argentinaDateTime = (date: Date) => {

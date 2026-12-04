@@ -8,6 +8,7 @@ import type { Product } from "@/data/products";
 import { lineKey, placementSummary, type CartDesign } from "@/lib/cart";
 import { placementKey, type GarmentPlacement } from "@/lib/designs/mockups";
 import { formatPrice } from "@/lib/format";
+import { paymentChoices, type PaymentKind, type PaymentOffer } from "@/server/settings/payments";
 import { etaLabel, quoteShipping, type PickupSettings, type ShippingRule } from "@/server/shipping/rules";
 import { useCartLines, useCartSummary, useHydrated } from "./cart-store";
 
@@ -35,12 +36,18 @@ type Props = {
   /** Active rules, to show an estimate while typing; the server quotes again when placing the order. */
   shippingRules: ShippingRule[];
   pickup: PickupSettings;
-  /** Mercado Pago is set up: the non-transfer choice pays online from the order page. */
-  onlinePayment: boolean;
+  /** Delivery methods the shop offers; nothing else is shown. */
+  shippingOn: boolean;
+  pickupOn: boolean;
+  /** Configured payment methods, and how long each one holds the stock. */
+  offer: PaymentOffer;
+  holds: Record<PaymentKind, string>;
+  /** Real email is configured: the confirmation also arrives by email. */
+  emails: boolean;
 };
 
-/** Real checkout (staging): reserves stock for 15 minutes; then Mercado Pago, or a transfer arranged with the shop. */
-export function CheckoutForm({ catalog, designs = [], prefill, addresses, provinces, signedIn, shippingRules, pickup, onlinePayment }: Props) {
+/** Real checkout: reserves stock for the time of the payment choice; the order page says how to pay. */
+export function CheckoutForm({ catalog, designs = [], prefill, addresses, provinces, signedIn, shippingRules, shippingOn, pickup, pickupOn, offer, holds, emails }: Props) {
   const hydrated = useHydrated();
   const lines = useCartLines();
   const { items, count, subtotal } = useCartSummary(catalog, designs);
@@ -48,7 +55,9 @@ export function CheckoutForm({ catalog, designs = [], prefill, addresses, provin
   // One key per checkout page: a double click or a retry returns the same order.
   const [idempotencyKey] = useState(() => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`));
   const defaultAddress = addresses.find(Boolean);
-  const [method, setMethod] = useState(state.values?.deliveryMethod ?? (defaultAddress || !pickup.enabled ? "shipping" : "pickup"));
+  const [chosenMethod, setMethod] = useState(state.values?.deliveryMethod ?? (defaultAddress || !pickupOn ? "shipping" : "pickup"));
+  const method: "shipping" | "pickup" | null =
+    chosenMethod === "pickup" && pickupOn ? "pickup" : chosenMethod === "shipping" && shippingOn ? "shipping" : pickupOn ? "pickup" : shippingOn ? "shipping" : null;
   const [addressId, setAddressId] = useState(defaultAddress?.id ?? "nueva");
   // Where the estimate comes from: follows what is typed in province, city and postal code.
   const [typed, setTyped] = useState<{ province?: string; city?: string; postalCode?: string }>({});
@@ -56,7 +65,10 @@ export function CheckoutForm({ catalog, designs = [], prefill, addresses, provin
   // Coupon and payment choice: the server previews the discount (and applies it again on confirm).
   const [couponDraft, setCouponDraft] = useState(state.values?.couponCode ?? "");
   const [coupon, setCoupon] = useState(state.values?.couponCode ?? "");
-  const [payment, setPayment] = useState<"any" | "transfer">(state.values?.paymentPreference === "transfer" ? "transfer" : "any");
+  const [chosenPayment, setPayment] = useState(state.values?.paymentPreference ?? "any");
+  const choices = method ? paymentChoices(offer, method) : [];
+  const selected = choices.find((choice) => choice.preference === chosenPayment) ?? choices[0];
+  const payment = selected?.preference ?? "any";
   const [preview, setPreview] = useState<DiscountPreview | null>(null);
   const [checking, startChecking] = useTransition();
   const cartJson = JSON.stringify(lines);
@@ -98,6 +110,13 @@ export function CheckoutForm({ catalog, designs = [], prefill, addresses, provin
       : null;
   const shippingMinor = method === "pickup" || freeShipping ? 0 : estimate?.covered ? estimate.costMinor : null;
   const couponState = coupon && preview?.coupon?.code === coupon.toUpperCase().replace(/\s+/g, "") ? preview.coupon : null;
+  const discountNote = preview?.transferPercent ? ` (−${preview.transferPercent} %)` : "";
+  const paymentCopy: Record<PaymentKind, { label: string; hint: string }> = {
+    online: { label: "Mercado Pago", hint: "Tarjeta, dinero en cuenta o Mercado Crédito. Pagás al confirmar el pedido." },
+    coordinate: { label: "A coordinar con la tienda", hint: "Sin pago online: el pago se acuerda directamente con la tienda." },
+    transfer: { label: `Transferencia bancaria${discountNote}`, hint: "Los datos para transferir se muestran al confirmar el pedido." },
+    cash: { label: `Efectivo al retirar${discountNote}`, hint: "Pagás en el punto de retiro antes de que venza la reserva." },
+  };
   const issueFor = (productId: string, sku?: string, designId?: string, placement?: GarmentPlacement) => {
     // Issues of a placed line carry its placement; older issues match any placement of the design.
     const sameDesign = (issue: { designId?: string; placement?: GarmentPlacement }) =>
@@ -145,12 +164,17 @@ export function CheckoutForm({ catalog, designs = [], prefill, addresses, provin
 
         <fieldset className="admin-fieldset">
           <legend>Entrega</legend>
+          {!method && (
+            <p className="form-alert" role="alert">
+              Por ahora no hay formas de entrega disponibles: no se pueden confirmar pedidos.
+            </p>
+          )}
           <div className="delivery-choice">
             {[
-              ...(pickup.enabled
-                ? [{ value: "pickup", label: "Retiro en el taller (sin cargo)", hint: [pickup.address, pickup.hours].filter(Boolean).join(" · ") || "Coordinamos día y horario." }]
+              ...(pickupOn
+                ? [{ value: "pickup", label: "Retiro en el taller (sin cargo)", hint: [pickup.address, pickup.hours, pickup.notes].filter(Boolean).join(" · ") }]
                 : []),
-              { value: "shipping", label: "Envío a domicilio", hint: "El costo depende de la zona y se calcula al completar la dirección." },
+              ...(shippingOn ? [{ value: "shipping", label: "Envío a domicilio", hint: "El costo depende de la zona y se calcula al completar la dirección." }] : []),
             ].map((option) => (
               <label key={option.value} className="delivery-choice__option">
                 <input type="radio" name="deliveryMethod" value={option.value} checked={method === option.value} onChange={() => setMethod(option.value)} />
@@ -201,22 +225,23 @@ export function CheckoutForm({ catalog, designs = [], prefill, addresses, provin
 
         <fieldset className="admin-fieldset">
           <legend>Pago</legend>
+          {method && !choices.length && (
+            <p className="form-alert" role="alert">
+              Por ahora no hay medios de pago disponibles para esta entrega: no se puede confirmar el pedido.
+            </p>
+          )}
+          {state.fields?.paymentPreference && (
+            <p className="field__error" role="alert">
+              {state.fields.paymentPreference}
+            </p>
+          )}
           <div className="delivery-choice">
-            {[
-              onlinePayment
-                ? { value: "any" as const, label: "Mercado Pago", hint: "Tarjeta, dinero en cuenta o Mercado Crédito. Pagás al confirmar el pedido." }
-                : { value: "any" as const, label: "Lo coordinamos después", hint: "Te escribimos con los medios disponibles." },
-              {
-                value: "transfer" as const,
-                label: preview?.transferPercent ? `Transferencia o efectivo (−${preview.transferPercent} %)` : "Transferencia o efectivo",
-                hint: preview?.transferPercent ? "El descuento ya se ve en el total." : "Te pasamos los datos al confirmar.",
-              },
-            ].map((option) => (
-              <label key={option.value} className="delivery-choice__option">
-                <input type="radio" name="paymentPreference" value={option.value} checked={payment === option.value} onChange={() => setPayment(option.value)} />
+            {choices.map((choice) => (
+              <label key={choice.kind} className="delivery-choice__option">
+                <input type="radio" name="paymentPreference" value={choice.preference} checked={payment === choice.preference} onChange={() => setPayment(choice.preference)} />
                 <span>
-                  <strong>{option.label}</strong>
-                  <small>{option.hint}</small>
+                  <strong>{paymentCopy[choice.kind].label}</strong>
+                  <small>{paymentCopy[choice.kind].hint}</small>
                 </span>
               </label>
             ))}
@@ -301,7 +326,9 @@ export function CheckoutForm({ catalog, designs = [], prefill, addresses, provin
           <div>
             <dt>Envío</dt>
             <dd>
-              {method === "pickup"
+              {!method
+                ? "—"
+                : method === "pickup"
                 ? "Sin cargo (retiro)"
                 : freeShipping
                   ? "Gratis (promoción)"
@@ -330,17 +357,17 @@ export function CheckoutForm({ catalog, designs = [], prefill, addresses, provin
         {estimate && !estimate.covered && (
           <p className="form-alert" role="alert">
             {estimate.reason}
+            {pickupOn && " Podés elegir retiro."}
           </p>
         )}
-        <button type="submit" className="btn btn--acid btn--block btn--lg" disabled={pending}>
+        <button type="submit" className="btn btn--acid btn--block btn--lg" disabled={pending || !selected}>
           {pending ? "Confirmando…" : "Confirmar pedido"}
         </button>
         <p className="fine-print">
-          {onlinePayment && payment === "any"
-            ? "Al confirmar reservamos el stock por 15 minutos y te mostramos el botón para pagar con Mercado Pago."
-            : payment === "transfer"
-              ? "Al confirmar reservamos el stock por 15 minutos y te escribimos con los datos para la transferencia."
-              : "Al confirmar reservamos el stock por 15 minutos y te escribimos para coordinar el pago."}{" "}
+          {selected &&
+            `Al confirmar reservamos el stock por ${holds[selected.kind]} y te mostramos ${
+              selected.kind === "online" ? "el botón para pagar con Mercado Pago" : selected.kind === "transfer" ? "los datos para transferir" : "cómo seguir con el pago"
+            }.${emails ? " También te enviamos la confirmación por email." : " Guardá el enlace de esa página para volver a verla."}`}{" "}
           Precios, descuentos y envío se recalculan al confirmar.
         </p>
         {state.issues && (

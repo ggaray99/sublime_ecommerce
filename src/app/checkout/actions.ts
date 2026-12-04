@@ -1,13 +1,20 @@
 "use server";
 
 import { updateTag } from "next/cache";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { clientIp, createRateLimiter } from "@/server/auth/rate-limit";
+import { getSql } from "@/server/db/client";
+import { orderLimitRules } from "@/server/orders/limits";
+import { onlinePaymentsAvailable } from "@/server/payments/session";
+import { getPaymentSettingsRepository } from "@/server/settings/session";
 import { getCurrentCustomer } from "@/server/customers/session";
-import { checkout, parseCheckout } from "@/server/orders/checkout";
+import { checkout, discountPreference, parseCheckout } from "@/server/orders/checkout";
+import type { OrderPaymentPreference } from "@/server/orders/repository";
 import { getOrderRepository, getPromotionRepository, getShippingRepository, ordersAvailable } from "@/server/orders/session";
 import { quoteCart } from "@/server/cart/quote";
 import { parseQuoteRequest } from "@/server/cart/validation";
-import { normalizeCoupon, transferPercent, type PaymentPreference } from "@/lib/promotions";
+import { normalizeCoupon, transferPercent } from "@/lib/promotions";
 import { discountQuote } from "@/server/promotions/apply";
 import { getRepositories } from "@/server/repositories";
 import { CATALOG_TAG } from "@/server/storefront";
@@ -22,9 +29,9 @@ export type CheckoutState = {
 };
 
 /**
- * Places a real order (staging/previews): the server recomputes the cart,
- * reserves stock for 15 minutes and returns the confirmation page. No payment
- * is taken: it is arranged afterwards.
+ * Places a real order: the server recomputes the cart, checks that the delivery
+ * and payment choices are configured, reserves stock for the time of that
+ * payment choice and returns the order page. No payment is taken here.
  */
 export async function placeOrderAction(_state: CheckoutState, form: FormData): Promise<CheckoutState> {
   if (!ordersAvailable()) return { error: "Los pedidos todavía no están habilitados en este sitio." };
@@ -34,7 +41,10 @@ export async function placeOrderAction(_state: CheckoutState, form: FormData): P
 
   // Signed-in customers get the order in "Mi cuenta"; guests use the private link.
   const customer = await getCurrentCustomer().catch(() => null);
+  const [settings, onlineConnected, requestHeaders] = await Promise.all([getPaymentSettingsRepository().get(), onlinePaymentsAvailable(), headers()]);
   const result = await checkout(parsed.value, customer?.id ?? null, {
+    payments: { settings, onlineConnected },
+    allow: () => createRateLimiter(getSql()).allow(orderLimitRules(clientIp(requestHeaders), parsed.value.contactEmail)),
     ...getRepositories(),
     orders: getOrderRepository(),
     shipping: getShippingRepository(),
@@ -44,7 +54,8 @@ export async function placeOrderAction(_state: CheckoutState, form: FormData): P
   updateTag(CATALOG_TAG);
 
   if (!result.ok) {
-    if (result.reason === "stock") return { error: result.message, values };
+    if (result.reason === "stock" || result.reason === "limit") return { error: result.message, values };
+    if (result.reason === "payment") return { error: result.message, fields: { paymentPreference: result.message }, values };
     if (result.reason === "coupon") return { error: result.message, fields: { couponCode: result.message }, values };
     if (result.reason === "shipping") return { error: result.message, fields: { postalCode: result.message }, values };
     return {
@@ -76,7 +87,7 @@ export type DiscountPreview = {
  * payment choice. Computed on the server (coupon codes never reach the browser);
  * placing the order computes it again.
  */
-export async function previewDiscountAction(input: { cart: string; couponCode: string; paymentPreference: PaymentPreference }): Promise<DiscountPreview | null> {
+export async function previewDiscountAction(input: { cart: string; couponCode: string; paymentPreference: OrderPaymentPreference }): Promise<DiscountPreview | null> {
   if (!ordersAvailable()) return null;
   let parsed: ReturnType<typeof parseQuoteRequest>;
   try {
@@ -87,7 +98,8 @@ export async function previewDiscountAction(input: { cart: string; couponCode: s
   if (!parsed.ok) return null;
   const [quote, promotions] = await Promise.all([quoteCart(parsed.lines, getRepositories()), getPromotionRepository().listActive()]);
   const code = normalizeCoupon(String(input.couponCode ?? "")).slice(0, 30);
-  const result = discountQuote(quote, promotions, { couponCode: code, paymentPreference: input.paymentPreference === "transfer" ? "transfer" : "any" });
+  const preference = input.paymentPreference === "transfer" || input.paymentPreference === "cash" ? input.paymentPreference : "any";
+  const result = discountQuote(quote, promotions, { couponCode: code, paymentPreference: discountPreference(preference) });
   return {
     discountMinor: result.discountMinor,
     lines: result.applied.map((applied) => ({ name: applied.name, amountMinor: applied.amountMinor, freeShipping: Boolean(applied.freeShipping) })),

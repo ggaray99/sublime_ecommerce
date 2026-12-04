@@ -66,12 +66,12 @@ export const infoPages: Record<"nosotros" | "envios" | "preguntas" | "politicas"
     slug: "envios",
     title: "Envíos",
     description: "Envíos y retiro de pedidos de Sublime: costos, plazos y seguimiento.",
-    intro: "El costo y el plazo del envío se calculan en el checkout según tu código postal, antes de confirmar el pedido.",
+    intro: "Las formas de entrega disponibles, con su costo y plazo, se ven en el checkout antes de confirmar el pedido.",
     sections: [
-      { title: "Zonas y costos", body: "Ingresá tu código postal en el checkout para ver si llegamos a tu zona y cuánto cuesta el envío." },
-      { title: "Plazos", body: "El checkout muestra el plazo estimado de entrega para tu zona." },
-      { title: "Retiro en persona", body: "Si preferís retirar, elegilo en el checkout: ahí vas a ver la dirección y el horario." },
-      { title: "Seguimiento del pedido", body: "Cuando despachamos tu pedido cargamos el número de seguimiento, y lo ves en la página de tu pedido." },
+      { title: "Zonas y costos", body: "Cuando el envío a domicilio está disponible, el checkout indica si llega a tu código postal y cuánto cuesta." },
+      { title: "Plazos", body: "Para las zonas con envío, el checkout muestra el plazo estimado de entrega." },
+      { title: "Retiro en persona", body: "Cuando el retiro está disponible, aparece como opción en el checkout con la dirección y el horario." },
+      { title: "Seguimiento del pedido", body: "Los datos de seguimiento que se cargan al despachar se ven en la página de tu pedido." },
     ],
   },
   preguntas: {
@@ -82,7 +82,7 @@ export const infoPages: Record<"nosotros" | "envios" | "preguntas" | "politicas"
     sections: [
       {
         title: "¿Cómo compro?",
-        body: "Sumá productos al carrito y confirmá el pedido en el checkout. Reservamos el stock y te escribimos para coordinar el pago.",
+        body: "Sumá productos al carrito y confirmá el pedido en el checkout. Reservamos el stock por un tiempo según el medio de pago, y la página del pedido muestra cómo pagarlo.",
       },
       {
         title: "¿Puedo pedir un diseño personalizado?",

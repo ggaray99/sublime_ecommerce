@@ -8,9 +8,13 @@ import { parseGarmentPlacement } from "../../lib/designs/mockups.ts";
 import { CANCEL_REASON_MAX, normalizeText, REFUND_METHODS, type NewRefund, type RefundMethod } from "./lifecycle-fields.ts";
 import type { OrderSearch, OrderSort } from "./order-search.ts";
 import { deliveryFilterOf, paymentFilterOf, type StatusFilter } from "./status-view.ts";
+import { durationLabel } from "../settings/payments.ts";
 
-/** Minutes a checkout holds stock while the payment is arranged. */
+/** Minutes a checkout holds stock when the payment settings do not say otherwise. */
 export const RESERVATION_MINUTES = 15;
+
+/** What the customer chose at checkout; "any" = Mercado Pago, or arranged with the shop. */
+export type OrderPaymentPreference = "any" | "transfer" | "cash";
 
 export const ORDER_STATUSES = ["pending_payment", "paid", "shipped", "fulfilled", "cancelled", "expired", "needs_review"] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
@@ -79,7 +83,7 @@ export type Order = {
   discountMinor: number;
   promotions: OrderPromotion[];
   couponCode: string | null;
-  paymentPreference: "any" | "transfer";
+  paymentPreference: OrderPaymentPreference;
   shippingMinor: number | null;
   shipping: ShippingSnapshot | null;
   tracking: Tracking | null;
@@ -124,7 +128,9 @@ export type NewOrder = {
   discountMinor?: number;
   promotions?: OrderPromotion[];
   couponCode?: string | null;
-  paymentPreference?: "any" | "transfer";
+  paymentPreference?: OrderPaymentPreference;
+  /** How long the stock is held (the payment settings); RESERVATION_MINUTES without it. */
+  reservationMinutes?: number;
 };
 
 type OrderErrorCode = "not_found" | "invalid_transition" | "insufficient_stock" | "duplicate" | "coupon_exhausted" | "invalid_input" | "refund_exceeds_paid";
@@ -157,7 +163,7 @@ type OrderRow = {
   discount_minor?: string | number;
   promotions?: OrderPromotion[];
   coupon_code?: string | null;
-  payment_preference?: "any" | "transfer";
+  payment_preference?: OrderPaymentPreference;
   shipping_minor: string | number | null;
   shipping: ShippingSnapshot | null;
   tracking: Tracking | null;
@@ -537,6 +543,7 @@ export function createOrderRepository(sql: QueryFn) {
         design_placement: line.designId && line.designPlacement ? line.designPlacement : null,
       }));
       const subtotal = input.lines.reduce((total, line) => total + line.unitPriceMinor * line.quantity, 0);
+      const minutes = input.reservationMinutes ?? RESERVATION_MINUTES;
       try {
         const [row] = (await sql.query(
           `WITH req AS (
@@ -602,7 +609,7 @@ export function createOrderRepository(sql: QueryFn) {
            ),
            history AS (
              INSERT INTO order_events (order_id, from_status, to_status, actor, note)
-             SELECT id, NULL, 'pending_payment', 'checkout', 'Pedido creado; stock reservado por ' || $11 || ' minutos.' FROM created
+             SELECT id, NULL, 'pending_payment', 'checkout', 'Pedido creado; stock reservado por ' || $19::text || '.' FROM created
            )
            SELECT * FROM created`,
           [
@@ -616,7 +623,7 @@ export function createOrderRepository(sql: QueryFn) {
             input.notes,
             subtotal,
             input.idempotencyKey,
-            RESERVATION_MINUTES,
+            minutes,
             lines.length,
             input.shipping.costMinor,
             JSON.stringify(input.shipping),
@@ -624,6 +631,7 @@ export function createOrderRepository(sql: QueryFn) {
             JSON.stringify(input.promotions ?? []),
             input.couponCode ?? null,
             input.paymentPreference ?? "any",
+            durationLabel(minutes),
           ],
         )) as OrderRow[];
         // A SKU that disappeared between the quote and the order: nothing was written.

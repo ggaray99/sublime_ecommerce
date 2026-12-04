@@ -1,8 +1,12 @@
 "use server";
 
 import { randomBytes } from "node:crypto";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import sharp from "sharp";
+import { clientIp, createRateLimiter } from "@/server/auth/rate-limit";
+import { getSql } from "@/server/db/client";
+import { labUploadLimitRules } from "@/server/lab/limits";
 import { MAX_REQUESTS_PER_HOUR, type NewRequestFile } from "@/server/custom-requests/repository";
 import { customRequestsAvailable, getCustomRequestRepository } from "@/server/custom-requests/session";
 import { parseRequestForm, type RequestForm } from "@/server/custom-requests/validation";
@@ -27,6 +31,9 @@ export async function uploadLabImageAction(form: FormData): Promise<UploadResult
   if (!labAvailable()) return { ok: false, error: UNAVAILABLE };
   const file = form.get("file");
   if (!(file instanceof File) || !file.size) return { ok: false, error: "Elegí una imagen." };
+  if (!(await createRateLimiter(getSql()).allow(labUploadLimitRules(clientIp(await headers()))))) {
+    return { ok: false, error: "Se subieron muchas imágenes en poco tiempo. Esperá unos minutos y probá de nuevo." };
+  }
   try {
     const upload = await storeLabUpload(new Uint8Array(await file.arrayBuffer()));
     return { ok: true, uploadId: upload.uploadId, name: file.name.replace(/\.[^.]+$/, "").slice(0, 80) || "diseño" };

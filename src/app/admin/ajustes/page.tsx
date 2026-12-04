@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { ConfirmButton } from "@/components/admin/confirm-button";
-import { ContactForm, InstallmentsForm, LabPricingForm } from "@/components/admin/settings-forms";
+import { ContactForm, InstallmentsForm, LabPricingForm, PaymentsForm } from "@/components/admin/settings-forms";
 import { argentinaTime } from "@/components/orders/order-view";
 import { AdminUnavailable, priceInput } from "@/components/admin/shared";
 import { formatPrice } from "@/lib/format";
@@ -12,7 +12,8 @@ import { estimateSheets } from "@/lib/lab/pricing";
 import { PageIntro } from "@/components/page-intro";
 import { adminAvailable, getCurrentAdmin } from "@/server/admin/session";
 import { whatsappLink } from "@/server/settings/contact";
-import { getContactRepository, getInstallmentsRepository, getLabPricingRepository, getPagesRepository, getStoreStatusRepository } from "@/server/settings/session";
+import { getContactRepository, getInstallmentsRepository, getLabPricingRepository, getPagesRepository, getPaymentSettingsRepository, getStoreStatusRepository } from "@/server/settings/session";
+import { transferReady } from "@/server/settings/payments";
 import { INFO_PAGE_SLUGS } from "@/server/settings/pages";
 import { infoPages } from "@/data/site";
 import { setStoreStatusAction, startPreviewAction } from "./actions";
@@ -27,11 +28,12 @@ async function Settings() {
   if (!adminAvailable()) return <AdminUnavailable />;
   if (!(await getCurrentAdmin())) notFound();
   const pagesRepo = getPagesRepository();
-  const [contact, pricing, installments, status, pageTexts] = await Promise.all([
+  const [contact, pricing, installments, status, payments, pageTexts] = await Promise.all([
     getContactRepository().get(),
     getLabPricingRepository().get(),
     getInstallmentsRepository().get(),
     getStoreStatusRepository().get(),
+    getPaymentSettingsRepository().get(),
     Promise.all(INFO_PAGE_SLUGS.map((slug) => pagesRepo.get(slug))),
   ]);
   const savedPages = Object.fromEntries(INFO_PAGE_SLUGS.map((slug, index) => [slug, pageTexts[index] !== null]));
@@ -74,6 +76,14 @@ async function Settings() {
           )}
         </div>
         <p className="muted">El cambio llega a todos los visitantes en unos segundos. Queda registrado en Actividad.</p>
+      </section>
+      <section className="account__section" aria-labelledby="pagos-title" id="pagos">
+        <div className="account__head">
+          <h2 id="pagos-title">Medios de pago</h2>
+          <span className={`badge ${transferReady(payments) ? "badge--ok" : "badge--pending"}`}>{transferReady(payments) ? "Transferencia activa" : "Sin transferencia"}</span>
+        </div>
+        <p className="muted">Los datos para transferir se muestran en la página de cada pedido por transferencia y en su email de confirmación.</p>
+        <PaymentsForm settings={payments} />
       </section>
       <section className="account__section" aria-labelledby="contacto-title">
         <h2 id="contacto-title">Contacto</h2>
@@ -151,7 +161,7 @@ export default function AdminSettingsPage() {
   return (
     <main id="contenido" className="page page--light">
       <PageIntro kicker="Administración" title="Ajustes" tone="light">
-        <p>Datos de contacto, cuotas y precios del Custom Lab.</p>
+        <p>Medios de pago, datos de contacto, cuotas y precios del Custom Lab.</p>
       </PageIntro>
       <Suspense fallback={<p className="panel panel--muted">Cargando…</p>}>
         <Settings />

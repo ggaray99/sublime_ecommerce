@@ -9,6 +9,7 @@ import { Button, Dialog, Input, Textarea, type ButtonVariant } from "@/component
 import type { AdminFormState } from "@/server/admin/guard";
 import { CANCEL_REASON_MAX, CARRIER_MAX, TRACKING_CODE_MAX, TRACKING_URL_MAX } from "@/server/orders/lifecycle-fields";
 import type { Order, OrderStatus, Tracking } from "@/server/orders/repository";
+import { trackingUrlFor, type Carrier } from "@/server/shipping/carriers";
 
 /** The action's result, tagged with the intent that produced it so only its dialog shows the errors. */
 type ActionState = AdminFormState & { intent?: string };
@@ -26,6 +27,8 @@ type Props = {
   progress: Pick<Order, "preparingAt" | "readyAt" | "cancelledFrom" | "restockedAt" | "customRequestId">;
   /** Current tracking, to correct it. */
   tracking: Tracking | null;
+  /** Configured carriers, suggested at dispatch; any other name can be typed. */
+  carriers?: Carrier[];
 };
 
 /**
@@ -34,7 +37,7 @@ type Props = {
  * intent, note, carrier, trackingCode, trackingUrl, restock, goodsReturned).
  * Results: a toast plus the text beside the actions; errors stay inside the dialog.
  */
-export function OrderActions({ orderId, code, status, shipping, progress, tracking }: Props) {
+export function OrderActions({ orderId, code, status, shipping, progress, tracking, carriers = [] }: Props) {
   const [state, dispatch, pending] = useActionState<ActionState, FormData>(
     async (previous, form) => ({ ...(await orderAction(previous, form)), intent: String(form.get("intent") ?? "") }),
     NO_RESULT,
@@ -67,6 +70,7 @@ export function OrderActions({ orderId, code, status, shipping, progress, tracki
               fromRequest={Boolean(progress.customRequestId)}
               left={status === "shipped" || progress.cancelledFrom === "shipped"}
               tracking={tracking}
+              carriers={carriers}
               primary={index === 0 && !isCancel(action.intent)}
               // A successful action closes its dialog; the page reloads with the new status.
               open={openIntent === action.intent && !(fresh && state.ok)}
@@ -112,7 +116,7 @@ function copyFor(intent: OrderIntent, code: string, status: OrderStatus, shippin
     case "ready":
       return {
         title: `¿Marcar ${code} listo para retirar?`,
-        description: "El cliente ve en su pedido que puede pasar a buscarlo. Todavía no se envían avisos automáticos: avisale.",
+        description: "El cliente ve en su pedido que puede pasar a buscarlo. El aviso por email sale solo si el envío de emails está configurado (ver Emails).",
         confirm: "Marcar listo para retirar",
         variant: "primary",
       };
@@ -174,6 +178,7 @@ type ActionDialogProps = {
   /** The goods already left the workshop. */
   left: boolean;
   tracking: Tracking | null;
+  carriers: Carrier[];
   primary: boolean;
   open: boolean;
   onShow: () => void;
@@ -183,7 +188,7 @@ type ActionDialogProps = {
   dispatch: (form: FormData) => void;
 };
 
-function ActionDialog({ action, orderId, code, status, shipping, fromRequest, left, tracking, primary, open, onShow, onClose, result, pending, dispatch }: ActionDialogProps) {
+function ActionDialog({ action, orderId, code, status, shipping, fromRequest, left, tracking, carriers, primary, open, onShow, onClose, result, pending, dispatch }: ActionDialogProps) {
   const formId = useId();
   const copy = copyFor(action.intent, code, status, shipping, fromRequest);
   // Controlled, so a failed submit keeps what was typed (React resets uncontrolled form fields).
@@ -203,7 +208,9 @@ function ActionDialog({ action, orderId, code, status, shipping, fromRequest, le
     if (action.intent === "tracking") {
       setCarrier(tracking?.carrier ?? "");
       setTrackingCode(tracking?.code ?? "");
-      setTrackingUrl(tracking?.url ?? "");
+      // A link made from the carrier's template is rebuilt on save, so a corrected code never keeps the old link.
+      const automatic = tracking && tracking.url === trackingUrlFor(carriers, tracking.carrier, tracking.code);
+      setTrackingUrl(automatic ? "" : (tracking?.url ?? ""));
       setNote("");
     }
     // The stock choice is made again each time.
@@ -248,13 +255,21 @@ function ActionDialog({ action, orderId, code, status, shipping, fromRequest, le
               <Input
                 name="carrier"
                 label="Empresa de envío"
-                hint="Ej.: Correo Argentino, Andreani, moto."
+                hint={carriers.length ? "Elegí una de la lista o escribí otra." : "Escribí la empresa o quién lo lleva. La lista se configura en Envíos."}
+                list={carriers.length ? `${formId}-carriers` : undefined}
                 required
                 maxLength={CARRIER_MAX}
                 value={carrier}
                 onChange={(event) => setCarrier(event.target.value)}
                 error={fields.carrier}
               />
+              {carriers.length > 0 && (
+                <datalist id={`${formId}-carriers`}>
+                  {carriers.map((option) => (
+                    <option key={option.name} value={option.name} />
+                  ))}
+                </datalist>
+              )}
               <div className={styles.dialogGrid}>
                 <Input
                   name="trackingCode"
@@ -268,7 +283,11 @@ function ActionDialog({ action, orderId, code, status, shipping, fromRequest, le
                 <Input
                   name="trackingUrl"
                   label="Enlace de seguimiento"
-                  hint="Opcional (https://…). Pegá el que da la empresa."
+                  hint={
+                    trackingUrlFor(carriers, carrier, trackingCode) && !trackingUrl
+                      ? "Vacío: se usa el enlace oficial configurado para esa empresa."
+                      : "Opcional (https://…). Pegá el que da la empresa."
+                  }
                   maxLength={TRACKING_URL_MAX}
                   type="url"
                   inputMode="url"

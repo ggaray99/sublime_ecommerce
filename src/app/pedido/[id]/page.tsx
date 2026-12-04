@@ -5,12 +5,17 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { ClearCart } from "@/components/cart/clear-cart";
 import { argentinaTime, loadOrderMockups, OrderSummary } from "@/components/orders/order-view";
+import { PaymentInstructions } from "@/components/orders/payment-instructions";
+import { formatPrice } from "@/lib/format";
+import { parseEmailConfig, recipientAllowed } from "@/server/email/config";
+import { paymentGuidance } from "@/server/orders/payment-guidance";
+import { getContactRepository, getPaymentSettingsRepository } from "@/server/settings/session";
 import { ConvertedOrderPanel } from "@/components/orders/converted-order-panel";
 import { PageIntro } from "@/components/page-intro";
 import { getCustomRequestRepository } from "@/server/custom-requests/session";
 import { getCurrentCustomer } from "@/server/customers/session";
-import { orderNumber, type OrderDetail } from "@/server/orders/repository";
-import { getOrderRepository, ordersAvailable } from "@/server/orders/session";
+import { orderNumber, orderTotalMinor, type OrderDetail } from "@/server/orders/repository";
+import { getOrderRepository, getShippingRepository, ordersAvailable } from "@/server/orders/session";
 import { SubmitButton } from "@/components/submit-button";
 import { canPayOnline } from "@/server/payments/checkout";
 import { paymentPageNotice, paymentReturnView } from "@/server/payments/return-view";
@@ -50,7 +55,8 @@ async function OrderPage({ params, searchParams }: Pick<Props, "params" | "searc
   if (!order) notFound();
   const mockups = await loadOrderMockups(order, repo);
 
-  const payable = canPayOnline(order) && (await onlinePaymentsAvailable());
+  const [settings, pickup, contact] = await Promise.all([getPaymentSettingsRepository().get(), getShippingRepository().getPickup(), getContactRepository().get()]);
+  const payable = canPayOnline(order) && settings.mercadoPago.enabled && (await onlinePaymentsAvailable());
   // ?status= when Mercado Pago sends the customer back; ?pago= from the pay action.
   const view = paymentReturnView({
     orderStatus: order.status,
@@ -59,6 +65,9 @@ async function OrderPage({ params, searchParams }: Pick<Props, "params" | "searc
     payable,
   });
   const payOnline = view.showPay;
+  const guidance = paymentGuidance({ preference: order.paymentPreference, online: payOnline, settings, pickup, contact });
+  const email = parseEmailConfig();
+  const emailed = email.mode === "resend" && recipientAllowed(email, order.contactEmail);
   const paymentNotice = paymentPageNotice(typeof query.pago === "string" ? query.pago : undefined, order.status, view.notice);
   const logistics = customerLogistics(order);
   // An order made from a custom request: its payments, files and history are there.
@@ -90,13 +99,11 @@ async function OrderPage({ params, searchParams }: Pick<Props, "params" | "searc
         {order.status === "pending_payment" && !view.confirming && !request && (
           <div className="panel panel--muted" role="status">
             <p>
-              <strong>Reservamos el stock hasta las {argentinaTime(order.expiresAt).split(" ")[1]} (hora de Argentina).</strong>{" "}
-              {payOnline
-                ? "Pagalo ahora con Mercado Pago: tarjeta, dinero en cuenta o Mercado Crédito."
-                : order.paymentPreference === "transfer"
-                  ? `Te vamos a escribir a ${order.contactEmail} con los datos para la transferencia.`
-                  : `Te vamos a escribir a ${order.contactEmail} para coordinar el pago.`}
+              <strong>Reservamos el stock hasta el {argentinaTime(order.expiresAt).replace(" ", " a las ")} (hora de Argentina).</strong>{" "}
+              {payOnline ? "Pagalo ahora con Mercado Pago: tarjeta, dinero en cuenta o Mercado Crédito." : guidance.text}
             </p>
+            {!payOnline && <PaymentInstructions guidance={guidance} reference={orderNumber(order)} total={formatPrice(orderTotalMinor(order) / 100)} />}
+            {emailed && <p className="muted">También te enviamos los datos del pedido a {order.contactEmail}.</p>}
             {payOnline && (
               <form action={payWithMercadoPagoAction}>
                 <input type="hidden" name="orderId" value={order.id} />
@@ -120,6 +127,11 @@ async function OrderPage({ params, searchParams }: Pick<Props, "params" | "searc
               <strong>{logistics.title}.</strong> {logistics.detail}
             </p>
           </div>
+        )}
+        {order.delivery.method === "pickup" && pickup.address && !["cancelled", "expired", "fulfilled"].includes(order.status) && (
+          <p className="panel panel--muted">
+            <strong>Punto de retiro:</strong> {[pickup.address, pickup.hours, pickup.notes].filter(Boolean).join(" · ")}
+          </p>
         )}
         <OrderSummary order={order} mockups={mockups} />
         <p className="muted">

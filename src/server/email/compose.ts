@@ -7,7 +7,11 @@ import { createCustomRequestRepository, depositDueMinor, pendingMinor, requestNu
 import type { QueryFn } from "../db/client.ts";
 import { createMarketingRepository } from "../marketing/repository.ts";
 import { REFUND_METHODS } from "../orders/lifecycle-fields.ts";
+import { paymentGuidance } from "../orders/payment-guidance.ts";
 import { createOrderRepository, orderNumber, orderTotalMinor, type OrderDetail } from "../orders/repository.ts";
+import { createContactRepository } from "../settings/contact.ts";
+import { createPaymentSettingsRepository } from "../settings/payments.ts";
+import { createShippingRepository } from "../shipping/repository.ts";
 import type { EmailConfig } from "./config.ts";
 import type { EmailMessage } from "./log.ts";
 import * as templates from "./templates.ts";
@@ -35,6 +39,17 @@ const orderFacts = (config: EmailConfig, order: OrderDetail): templates.OrderFac
   transfer: order.paymentPreference === "transfer",
 });
 
+/** How to pay an order that chose transfer or cash, with the shop's current settings. */
+async function offlinePayment(sql: QueryFn, order: OrderDetail): Promise<templates.OrderFacts["payment"]> {
+  if (order.status !== "pending_payment" || order.paymentPreference === "any" || order.customRequestId) return undefined;
+  const [settings, pickup, contact] = await Promise.all([
+    createPaymentSettingsRepository(sql).get(),
+    createShippingRepository(sql).getPickup(),
+    createContactRepository(sql).get(),
+  ]);
+  return paymentGuidance({ preference: order.paymentPreference, online: false, settings, pickup, contact });
+}
+
 async function composeOrder({ sql, config }: Deps, message: EmailMessage): Promise<Composition> {
   const order = await createOrderRepository(sql)
     .getOrder(text(message.data, "orderId"))
@@ -53,7 +68,7 @@ async function composeOrder({ sql, config }: Deps, message: EmailMessage): Promi
   };
   switch (message.kind) {
     case "order.received":
-      return is("cancelled") ? skip() : templates.orderReceived(facts);
+      return is("cancelled") ? skip() : templates.orderReceived({ ...facts, payment: await offlinePayment(sql, order) });
     case "order.paid":
       // An order made from a request is paid through the request, whose own payment email already says it.
       if (order.customRequestId) return skip("El pago ya se confirmó con el aviso del encargo.");

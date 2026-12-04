@@ -84,7 +84,7 @@ export function findRule(rules: readonly ShippingRule[], address: ShippingAddres
 
 export function quoteShipping(rules: readonly ShippingRule[], address: ShippingAddress, subtotalMinor: number): ShippingQuote {
   const rule = findRule(rules, address);
-  if (!rule) return { covered: false, ruleId: null, label: null, reason: "Por ahora no hacemos envíos a esa zona. Podés elegir retiro." };
+  if (!rule) return { covered: false, ruleId: null, label: null, reason: "Por ahora no hacemos envíos a esa zona." };
   if (!rule.available) return { covered: false, ruleId: rule.id, label: rule.label, reason: `${rule.label}: por ahora no hacemos envíos a esa zona.` };
   const free = rule.freeFromMinor !== null && subtotalMinor >= rule.freeFromMinor;
   return {
@@ -116,3 +116,9 @@ export const SCOPE_LABEL: Record<ShippingScope, string> = {
 
 export type PickupSettings = { enabled: boolean; address: string; hours: string; notes: string };
 export const DEFAULT_PICKUP: PickupSettings = { enabled: true, address: "", hours: "", notes: "" };
+
+/** Pickup is offered only when it is on and there is an address to go to. */
+export const pickupOffered = (pickup: PickupSettings) => pickup.enabled && pickup.address.trim() !== "";
+
+/** Home delivery is offered only when it is on and some active rule delivers somewhere. */
+export const shippingOffered = (rules: readonly ShippingRule[], enabled: boolean) => enabled && rules.some((rule) => rule.active && rule.available);

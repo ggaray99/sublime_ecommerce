@@ -9,8 +9,8 @@ export type PaymentNotice = { ok: boolean; text: string };
  */
 const UNDER_WAY: Record<string, string> = {
   approved: "Mercado Pago informa tu pago como aprobado. Estamos confirmando el pedido: no vuelvas a pagar y actualizá la página en unos segundos.",
-  in_process: "Tu pago está en revisión en Mercado Pago. Te avisamos apenas se acredite: no vuelvas a pagar.",
-  pending: "Tu pago quedó pendiente en Mercado Pago. Te avisamos apenas se acredite: no vuelvas a pagar.",
+  in_process: "Tu pago está en revisión en Mercado Pago. Esta página muestra la confirmación cuando se acredite: no vuelvas a pagar.",
+  pending: "Tu pago quedó pendiente en Mercado Pago. Esta página muestra la confirmación cuando se acredite: no vuelvas a pagar.",
 };
 const NOT_PAID: Record<string, string> = {
   rejected: "Mercado Pago rechazó el pago. Podés intentarlo de nuevo con otro medio.",
@@ -22,8 +22,8 @@ export const PAYMENT_RECEIVED =
 /** Results of the "Pagar con Mercado Pago" action (?pago=). */
 const ACTION_NOTICES: Record<string, PaymentNotice> = {
   confirming: { ok: true, text: PAYMENT_RECEIVED },
-  not_payable: { ok: false, text: "Este pedido ya no se puede pagar online (ya se pagó, venció o se coordina por transferencia)." },
-  not_connected: { ok: false, text: "El pago online no está disponible en este momento. Te vamos a escribir para coordinar el pago." },
+  not_payable: { ok: false, text: "Este pedido ya no se puede pagar online (ya se pagó, venció o se paga por otro medio)." },
+  not_connected: { ok: false, text: "El pago online no está disponible en este momento. Probá de nuevo más tarde o comunicate con la tienda antes de que venza la reserva." },
   unavailable: { ok: false, text: "No pudimos abrir Mercado Pago. Probá de nuevo en unos segundos." },
 };
 

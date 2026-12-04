@@ -25,7 +25,7 @@ export const normalizeText = (value: string | undefined) => (value ?? "").replac
 const oneLine = (value: string | undefined) => (value ?? "").replace(/\s+/g, " ").trim();
 
 /** An https link without credentials, exactly as typed. Links are never built or guessed. */
-function isTrackingUrl(value: string): boolean {
+export function isTrackingUrl(value: string): boolean {
   if (value.length > TRACKING_URL_MAX || !/^https:\/\/\S+$/.test(value)) return false;
   try {
     const url = new URL(value);

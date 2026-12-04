@@ -4,6 +4,7 @@ import { PROVINCES } from "../customers/validation.ts";
 import { cityKey, DEFAULT_PICKUP, type PickupSettings, type ShippingRule, type ShippingScope } from "./rules.ts";
 
 export type ShippingRuleInput = Omit<ShippingRule, "id">;
+export type DeliverySettings = { shipping: boolean };
 
 export class ShippingError extends Error {
   readonly code: "not_found" | "conflict";
@@ -216,6 +217,24 @@ export function createShippingRepository(sql: QueryFn) {
         `WITH removed AS (DELETE FROM shipping_rules WHERE id = $1 RETURNING id, label)
          ${audit} SELECT $2, $3, 'shipping.delete', 'shipping', id::text, jsonb_build_object('label', label) FROM removed`,
         [id, actor.authUserId, actor.email],
+      );
+    },
+
+    /** Whether home delivery is on (store_settings key 'delivery'); on until someone turns it off. */
+    async getDelivery(): Promise<DeliverySettings> {
+      const [row] = (await sql.query("SELECT value FROM store_settings WHERE key = 'delivery'")) as { value: Partial<DeliverySettings> }[];
+      return { shipping: row?.value.shipping ?? true };
+    },
+
+    async setDelivery(actor: { authUserId: string; email: string }, settings: DeliverySettings): Promise<void> {
+      await sql.query(
+        `WITH saved AS (
+           INSERT INTO store_settings (key, value, updated_by) VALUES ('delivery', $1::jsonb, $2)
+           ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()
+           RETURNING key
+         )
+         ${audit} SELECT $3, $2, 'shipping.delivery', 'shipping', key, $1::jsonb FROM saved`,
+        [JSON.stringify(settings), actor.email, actor.authUserId],
       );
     },
 

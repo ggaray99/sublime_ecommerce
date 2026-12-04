@@ -3,10 +3,12 @@ import { parseQuoteRequest } from "../cart/validation.ts";
 import { parseAddress, type FieldErrors } from "../customers/validation.ts";
 import type { ShippingRepository } from "../shipping/repository.ts";
 import { quoteShipping } from "../shipping/rules.ts";
-import { normalizeCoupon, type PaymentPreference, type PromotionResult } from "../../lib/promotions.ts";
+import { normalizeCoupon, type PromotionResult } from "../../lib/promotions.ts";
+import { paymentChoices, paymentOffer, reservationMinutes, type PaymentSettings } from "../settings/payments.ts";
+import { pickupOffered } from "../shipping/rules.ts";
 import { discountQuote } from "../promotions/apply.ts";
 import type { PromotionRepository } from "../promotions/repository.ts";
-import { OrderError, type Delivery, type Order, type OrderRepository, type ShippingSnapshot } from "./repository.ts";
+import { OrderError, type Delivery, type Order, type OrderPaymentPreference, type OrderRepository, type ShippingSnapshot } from "./repository.ts";
 
 export type CheckoutInput = {
   idempotencyKey: string;
@@ -17,7 +19,7 @@ export type CheckoutInput = {
   notes: string;
   lines: QuoteRequestLine[];
   couponCode: string;
-  paymentPreference: PaymentPreference;
+  paymentPreference: OrderPaymentPreference;
 };
 
 type Data = Record<string, unknown>;
@@ -64,7 +66,8 @@ export function parseCheckout(data: Data): { ok: true; value: CheckoutInput } | 
 
   const couponCode = normalizeCoupon(text(data, "couponCode"));
   if (couponCode && !/^[A-Z0-9-]{3,30}$/.test(couponCode)) errors.couponCode = "Revisá el código del cupón.";
-  const paymentPreference: PaymentPreference = text(data, "paymentPreference") === "transfer" ? "transfer" : "any";
+  const chosen = text(data, "paymentPreference");
+  const paymentPreference: OrderPaymentPreference = chosen === "transfer" || chosen === "cash" ? chosen : "any";
 
   let lines: CheckoutInput["lines"] = [];
   try {
@@ -85,7 +88,12 @@ export type CheckoutResult =
   | { ok: false; reason: "cart"; quote: CartQuote; issues: QuoteIssue[] }
   | { ok: false; reason: "stock"; message: string }
   | { ok: false; reason: "shipping"; message: string }
+  | { ok: false; reason: "payment"; message: string }
+  | { ok: false; reason: "limit"; message: string }
   | { ok: false; reason: "coupon"; message: string };
+
+/** Cash and transfer share the "paying without Mercado Pago" promotion. */
+export const discountPreference = (preference: OrderPaymentPreference) => (preference === "any" ? "any" : "transfer");
 
 /**
  * Places an order from the browser cart: releases expired holds, recomputes
@@ -99,6 +107,10 @@ export async function checkout(
     shipping: ShippingRepository;
     /** Without it (no database for promotions) nothing is discounted. */
     promotions?: Pick<PromotionRepository, "listActive">;
+    /** The configured payment methods; the store always passes them. Without them nothing is restricted. */
+    payments?: { settings: PaymentSettings; onlineConnected: boolean };
+    /** Counts one order attempt; false = over the abuse limit. Asked only right before holding stock. */
+    allow?: () => Promise<boolean>;
   },
 ): Promise<CheckoutResult> {
   // Retrying the same submit returns the order already created.
@@ -112,20 +124,31 @@ export async function checkout(
   // Promotions are recomputed here too: what the browser showed is only a preview.
   const discount: PromotionResult = discountQuote(quote, deps.promotions ? await deps.promotions.listActive() : [], {
     couponCode: input.couponCode,
-    paymentPreference: input.paymentPreference,
+    paymentPreference: discountPreference(input.paymentPreference),
   });
   if (input.couponCode && discount.coupon?.status !== "applied") {
     return { ok: false, reason: "coupon", message: discount.coupon?.message ?? "Ese cupón no existe." };
   }
   const payableMinor = quote.subtotalMinor - discount.discountMinor;
 
+  const pickup = await deps.shipping.getPickup();
+
+  // Only a payment method the shop configured, and its own reservation time.
+  let minutes: number | undefined;
+  if (deps.payments) {
+    const offer = paymentOffer(deps.payments.settings, { onlineConnected: deps.payments.onlineConnected, pickupOffered: pickupOffered(pickup) });
+    const choice = paymentChoices(offer, input.delivery.method).find((candidate) => candidate.preference === input.paymentPreference);
+    if (!choice) return { ok: false, reason: "payment", message: "Ese medio de pago no está disponible para este pedido. Elegí otro." };
+    minutes = reservationMinutes(deps.payments.settings, choice.kind);
+  }
+
   // Shipping is quoted on the server too: the browser only shows an estimate.
   let shipping: ShippingSnapshot;
   if (input.delivery.method === "pickup") {
-    const pickup = await deps.shipping.getPickup();
-    if (!pickup.enabled) return { ok: false, reason: "shipping", message: "El retiro no está disponible por ahora. Elegí envío a domicilio." };
+    if (!pickupOffered(pickup)) return { ok: false, reason: "shipping", message: "El retiro no está disponible por ahora." };
     shipping = { method: "pickup", costMinor: 0, label: "Retiro en el taller", ruleId: null, free: false, etaMinDays: null, etaMaxDays: null };
   } else {
+    if (!(await deps.shipping.getDelivery()).shipping) return { ok: false, reason: "shipping", message: "El envío a domicilio no está disponible por ahora." };
     const rules = await deps.shipping.listRules({ activeOnly: true });
     // "Free from $X" rules look at what is paid after discounts.
     const estimate = quoteShipping(rules, input.delivery.address, payableMinor);
@@ -139,6 +162,10 @@ export async function checkout(
       etaMinDays: estimate.etaMinDays,
       etaMaxDays: estimate.etaMaxDays,
     };
+  }
+
+  if (deps.allow && !(await deps.allow())) {
+    return { ok: false, reason: "limit", message: "Recibimos varios pedidos seguidos desde tu conexión o tu email. Esperá un rato antes de confirmar otro." };
   }
 
   try {
@@ -165,6 +192,7 @@ export async function checkout(
       promotions: discount.applied,
       couponCode: discount.coupon?.status === "applied" ? discount.coupon.code : null,
       paymentPreference: input.paymentPreference,
+      reservationMinutes: minutes,
     });
     return { ok: true, order };
   } catch (error) {

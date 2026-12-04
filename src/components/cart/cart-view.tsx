@@ -110,7 +110,7 @@ export function CartView({ catalog, designs = [], realCheckout = false }: { cata
           Ir al checkout
         </Link>
         <p className="fine-print">
-          {realCheckout ? "Al confirmar reservamos el stock por 15 minutos. En el checkout elegís cómo pagar." : "Las compras online todavía no están habilitadas: el checkout es una simulación y no genera un pedido."}
+          {realCheckout ? "En el checkout elegís la entrega y cómo pagar, y ves por cuánto tiempo se reserva el stock." : "Las compras online todavía no están habilitadas: el checkout es una simulación y no genera un pedido."}
         </p>
         <button type="button" className="link-button" onClick={cartActions.clear}>
           Vaciar carrito

@@ -1,13 +1,15 @@
 import Link from "next/link";
 import { infoNav, mainNav } from "@/data/site";
+import { businessRows } from "@/server/settings/business";
 import { contactItems } from "@/server/settings/contact";
-import { getContactSettings } from "@/server/settings/session";
+import { getBusinessData, getContactSettings } from "@/server/settings/session";
 import { getStorefrontCategories } from "@/server/storefront";
 import { BrandLogo } from "./brand-logo";
 
 export async function SiteFooter() {
-  const [categories, contact] = await Promise.all([getStorefrontCategories(), getContactSettings()]);
+  const [categories, contact, business] = await Promise.all([getStorefrontCategories(), getContactSettings(), getBusinessData()]);
   const items = contactItems(contact);
+  const legal = businessRows(business);
   return (
     <footer className="site-footer">
       <div className="site-footer__brand">
@@ -70,7 +72,10 @@ export async function SiteFooter() {
           <p>Datos de contacto pendientes de confirmación.</p>
         )}
       </section>
-      <p className="site-footer__legal">© Sublime. Precios en pesos argentinos.</p>
+      <p className="site-footer__legal">
+        © Sublime. Precios en pesos argentinos.
+        {legal.length > 0 && ` ${legal.map(([label, value]) => `${label}: ${value}`).join(" · ")}.`}
+      </p>
     </footer>
   );
 }
