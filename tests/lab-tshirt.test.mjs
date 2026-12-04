@@ -9,12 +9,12 @@ import { clampPlacement, printArea, printWidthCm } from "../src/lib/lab/tshirt.t
 import { buildTshirtOrder, parseTshirtOrder } from "../src/server/lab/tshirt-order.ts";
 import { storeLabUpload } from "../src/server/lab/uploads.ts";
 
+const print = (patch = {}) => ({ side: "front", design: { source: "catalog", id: "ruido-visual" }, placement: { scale: 0.6, x: 0.5, y: 0.4 }, ...patch });
+
 const order = (patch = {}) =>
   JSON.stringify({
     color: "black",
-    side: "front",
-    design: { source: "catalog", id: "ruido-visual" },
-    placement: { scale: 0.6, x: 0.5, y: 0.4 },
+    prints: [print()],
     sizes: [
       { size: "M", quantity: 3 },
       { size: "L", quantity: 2 },
@@ -47,13 +47,16 @@ describe("parseTshirtOrder", () => {
   it("rejects anything outside the allowed lists", () => {
     for (const patch of [
       { color: "rosa" },
-      { side: "manga" },
-      { design: { source: "catalog", id: "no-existe" } },
-      { design: { source: "upload", uploadId: "../x.png" } },
+      { prints: [] },
+      { prints: [null] },
+      { prints: [print({ side: "manga" })] },
+      { prints: [print({ design: { source: "catalog", id: "no-existe" } })] },
+      { prints: [print({ design: { source: "upload", uploadId: "../x.png" } })] },
+      { prints: [print(), print()] },
       { sizes: [{ size: "XXXL", quantity: 1 }] },
       { sizes: [{ size: "M", quantity: 0 }] },
       { sizes: [{ size: "M", quantity: 201 }] },
-      { placement: { scale: "a" } },
+      { prints: [print({ placement: { scale: "a" } })] },
     ]) {
       assert.equal(parseTshirtOrder(order(patch)).ok, false, JSON.stringify(patch));
     }
@@ -85,10 +88,28 @@ describe("buildTshirtOrder", () => {
     assert.match(built.summary, /Ruido Visual/);
   });
 
+  it("prints a different design on each side, front first", async () => {
+    const parsed = parseTshirtOrder(order({ prints: [print({ side: "back", design: { source: "catalog", id: "bestia" } }), print()] }));
+    assert.deepEqual(parsed.value.prints.map((p) => p.side), ["front", "back"]);
+    const built = await buildTshirtOrder(parsed.value);
+    assert.deepEqual(
+      built.files.map((f) => f.name.replace(/-[\d.]+cm/, "")),
+      ["remera-black-front.png", "estampa-front.png", "remera-black-back.png", "estampa-back.png"],
+    );
+    assert.match(built.summary, /en frente "Ruido Visual" .* y en espalda "Bestia"/);
+    assert.deepEqual(built.config.prints.map((p) => p.side), ["front", "back"]);
+  });
+
+  it("accepts a back print on its own", async () => {
+    const built = await buildTshirtOrder(parseTshirtOrder(order({ prints: [print({ side: "back" })] })).value);
+    assert.equal(built.files.filter((f) => f.role === "production").length, 1);
+    assert.match(built.summary, /estampa en espalda/);
+  });
+
   it("refuses an uploaded design with too little resolution for its printed size", async () => {
     const small = await sharp({ create: { width: 300, height: 300, channels: 4, background: "#e11d48" } }).png().toBuffer();
     const upload = await storeLabUpload(small);
-    const parsed = parseTshirtOrder(order({ design: { source: "upload", uploadId: upload.uploadId, name: "logo" }, placement: { scale: 0.9, x: 0.5, y: 0.5 } }));
+    const parsed = parseTshirtOrder(order({ prints: [print({ design: { source: "upload", uploadId: upload.uploadId, name: "logo" }, placement: { scale: 0.9, x: 0.5, y: 0.5 } })] }));
     await assert.rejects(buildTshirtOrder(parsed.value), /poca resolución/);
   });
 });

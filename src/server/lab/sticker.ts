@@ -1,5 +1,6 @@
 import sharp, { type Metadata, type OverlayOptions, type Sharp } from "sharp";
 import { CONTOUR_PX, PRINT_DPI, SHEET, type Placement } from "../../lib/lab/sheets.ts";
+import { workingImage } from "../images/large.ts";
 
 /**
  * Server-side sticker processing (Custom Lab). The browser preview is only
@@ -10,7 +11,6 @@ import { CONTOUR_PX, PRINT_DPI, SHEET, type Placement } from "../../lib/lab/shee
  */
 
 export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
-export const MAX_INPUT_PIXELS = 40_000_000;
 /** Below this the print looks soft: we warn. Below MIN_DPI we refuse. */
 export const GOOD_DPI = 300;
 export const MIN_DPI = 150;
@@ -178,7 +178,7 @@ export async function prepareSticker(
   let image: Sharp;
   let meta: Metadata;
   try {
-    image = sharp(bytes, { limitInputPixels: MAX_INPUT_PIXELS }).rotate();
+    image = sharp(await workingImage(bytes)).rotate();
     meta = await image.metadata();
   } catch {
     throw new StickerError("No pudimos leer la imagen: subí un PNG, JPG o WebP.");

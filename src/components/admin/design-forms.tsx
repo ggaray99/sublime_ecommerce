@@ -148,7 +148,8 @@ function DesignFileField({ state, label, required }: { state: AdminFormState; la
       </p>
       {picked ? (
         <div className="design-upload__picked">
-          {picked.preview && check.state !== "error" && (
+          {/* Only once checked: a browser struggles to draw hundreds of megapixels. */}
+          {picked.preview && (check.state === "unchecked" || (check.state === "ok" && check.width * check.height <= 40_000_000)) && (
             // A local blob of the picked file: next/image cannot optimize it.
             // eslint-disable-next-line @next/next/no-img-element
             <img src={picked.preview} alt="Vista previa del archivo elegido" className="design-upload__preview" />

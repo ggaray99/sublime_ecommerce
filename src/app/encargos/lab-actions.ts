@@ -24,7 +24,7 @@ import { getLabPricing } from "@/server/settings/session";
 const labAvailable = () => customRequestsAvailable() && hasPrivateStorage();
 const UNAVAILABLE = "El Custom Lab todavía no está habilitado en este sitio.";
 
-export type UploadResult = { ok: true; uploadId: string; name: string } | { ok: false; error: string };
+export type UploadResult = { ok: true; uploadId: string; name: string; widthPx: number; heightPx: number; preview: string } | { ok: false; error: string };
 
 /** Stores one image for the editor (private, temporary) and returns its id. */
 export async function uploadLabImageAction(form: FormData): Promise<UploadResult> {
@@ -36,7 +36,8 @@ export async function uploadLabImageAction(form: FormData): Promise<UploadResult
   }
   try {
     const upload = await storeLabUpload(new Uint8Array(await file.arrayBuffer()));
-    return { ok: true, uploadId: upload.uploadId, name: file.name.replace(/\.[^.]+$/, "").slice(0, 80) || "diseño" };
+    const { uploadId, widthPx, heightPx, preview } = upload;
+    return { ok: true, uploadId, widthPx, heightPx, preview, name: file.name.replace(/\.[^.]+$/, "").slice(0, 80) || "diseño" };
   } catch (error) {
     if (error instanceof StickerError) return { ok: false, error: error.message };
     throw error;

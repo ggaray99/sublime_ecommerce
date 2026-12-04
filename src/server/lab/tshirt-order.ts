@@ -17,15 +17,21 @@ import {
   type ShirtSide,
 } from "../../lib/lab/tshirt.ts";
 import { PRINT_DPI } from "../../lib/lab/sheets.ts";
-import { MAX_INPUT_PIXELS, MIN_DPI, StickerError } from "./sticker.ts";
+import { workingImage } from "../images/large.ts";
+import { MIN_DPI, StickerError } from "./sticker.ts";
 import { isUploadId, readLabUpload } from "./uploads.ts";
 import type { BuiltFile } from "./sticker-order.ts";
 
-export type TshirtOrder = {
-  color: ShirtColor;
+export type TshirtPrint = {
   side: ShirtSide;
   design: { source: "catalog"; id: string } | { source: "upload"; uploadId: string; name: string };
   placement: Placement;
+};
+
+export type TshirtOrder = {
+  color: ShirtColor;
+  /** One per printed side, front first. */
+  prints: TshirtPrint[];
   sizes: { size: (typeof SHIRT_SIZES)[number]; quantity: number }[];
 };
 
@@ -40,24 +46,18 @@ export function parseTshirtOrder(raw: string): { ok: true; value: TshirtOrder } 
     return { ok: false, error: "Elegí un diseño para la remera." };
   }
   const color = data.color as ShirtColor;
-  const side = data.side as ShirtSide;
   if (!(color in SHIRT_COLORS)) return { ok: false, error: "Elegí el color de la remera." };
-  if (!(side in SHIRT_SIDES)) return { ok: false, error: "Elegí dónde va el estampado." };
 
-  const design = data.design as Record<string, unknown> | undefined;
-  let parsedDesign: TshirtOrder["design"];
-  if (design?.source === "catalog" && CATALOG_DESIGNS.some((d) => d.id === design.id)) {
-    parsedDesign = { source: "catalog", id: design.id as string };
-  } else if (design?.source === "upload" && isUploadId(design.uploadId)) {
-    const name = typeof design.name === "string" ? design.name.replace(/[^\p{L}\p{N} ._()-]/gu, "").slice(0, 80) || "diseño" : "diseño";
-    parsedDesign = { source: "upload", uploadId: design.uploadId as string, name };
-  } else {
-    return { ok: false, error: "Elegí un diseño de la lista o subí el tuyo." };
+  const raws = Array.isArray(data.prints) ? (data.prints as Record<string, unknown>[]) : [];
+  if (!raws.length) return { ok: false, error: "Elegí un diseño para el frente o la espalda." };
+  const prints: TshirtPrint[] = [];
+  for (const raw of raws) {
+    const parsed = parsePrint(raw);
+    if (!parsed.ok) return parsed;
+    if (prints.some((p) => p.side === parsed.value.side)) return { ok: false, error: "Cada lado de la remera lleva un solo diseño." };
+    prints.push(parsed.value);
   }
-
-  const placement = data.placement as Record<string, unknown> | undefined;
-  const p = { scale: Number(placement?.scale), x: Number(placement?.x), y: Number(placement?.y) };
-  if (![p.scale, p.x, p.y].every((n) => Number.isFinite(n))) return { ok: false, error: "Ubicá el diseño en la remera." };
+  prints.sort((a, b) => SIDE_ORDER.indexOf(a.side) - SIDE_ORDER.indexOf(b.side));
 
   const sizes: TshirtOrder["sizes"] = [];
   for (const line of Array.isArray(data.sizes) ? (data.sizes as Record<string, unknown>[]) : []) {
@@ -73,33 +73,58 @@ export function parseTshirtOrder(raw: string): { ok: true; value: TshirtOrder } 
   if (!total) return { ok: false, error: "Indicá al menos una remera en algún talle." };
   if (total > TSHIRT_LIMITS.total) return { ok: false, error: `Para más de ${TSHIRT_LIMITS.total} remeras escribinos.` };
 
-  return { ok: true, value: { color, side, design: parsedDesign, placement: p, sizes } };
+  return { ok: true, value: { color, prints, sizes } };
+}
+
+const SIDE_ORDER = Object.keys(SHIRT_SIDES) as ShirtSide[];
+
+function parsePrint(raw: Record<string, unknown> | null): { ok: true; value: TshirtPrint } | { ok: false; error: string } {
+  const side = raw?.side as ShirtSide;
+  if (!SIDE_ORDER.includes(side)) return { ok: false, error: "Elegí dónde va el estampado." };
+
+  const design = raw?.design as Record<string, unknown> | undefined;
+  let parsedDesign: TshirtPrint["design"];
+  if (design?.source === "catalog" && CATALOG_DESIGNS.some((d) => d.id === design.id)) {
+    parsedDesign = { source: "catalog", id: design.id as string };
+  } else if (design?.source === "upload" && isUploadId(design.uploadId)) {
+    const name = typeof design.name === "string" ? design.name.replace(/[^\p{L}\p{N} ._()-]/gu, "").slice(0, 80) || "diseño" : "diseño";
+    parsedDesign = { source: "upload", uploadId: design.uploadId as string, name };
+  } else {
+    return { ok: false, error: "Elegí un diseño de la lista o subí el tuyo." };
+  }
+
+  const placement = raw?.placement as Record<string, unknown> | undefined;
+  const p = { scale: Number(placement?.scale), x: Number(placement?.x), y: Number(placement?.y) };
+  if (![p.scale, p.x, p.y].every((n) => Number.isFinite(n))) return { ok: false, error: "Ubicá el diseño en la remera." };
+
+  return { ok: true, value: { side, design: parsedDesign, placement: p } };
 }
 
 const publicFile = (src: string) => readFile(/* turbopackIgnore: true */ join(process.cwd(), "public", ...src.split("/").filter(Boolean)));
 
 /**
- * Builds the T-shirt files on the server: the mockup preview (template + design
+ * Builds the files of one printed side: the mockup preview (template + design
  * where the customer put it) and the production print, a transparent PNG at
  * 300 dpi over the 28 × 35 cm print area.
  */
-export async function buildTshirtOrder(order: TshirtOrder) {
+async function buildPrint(color: ShirtColor, print: TshirtPrint) {
+  const side = SHIRT_SIDES[print.side].toLowerCase();
   const designBytes =
-    order.design.source === "catalog" ? await publicFile(catalogDesignSrc(order.design.id, order.color)) : await readLabUpload(order.design.uploadId);
-  if (!designBytes) throw new StickerError("Volvé a subir tu diseño: la imagen ya no está disponible.");
+    print.design.source === "catalog" ? await publicFile(catalogDesignSrc(print.design.id, color)) : await readLabUpload(print.design.uploadId);
+  if (!designBytes) throw new StickerError(`Volvé a subir tu diseño de ${side}: la imagen ya no está disponible.`);
 
   let design: { data: Buffer; info: OutputInfo };
   try {
-    design = await sharp(designBytes, { limitInputPixels: MAX_INPUT_PIXELS }).rotate().ensureAlpha().trim({ threshold: 0 }).png().toBuffer({ resolveWithObject: true });
+    design = await sharp(await workingImage(designBytes)).rotate().ensureAlpha().trim({ threshold: 0 }).png().toBuffer({ resolveWithObject: true });
   } catch {
-    throw new StickerError("No pudimos leer tu diseño: subí un PNG, JPG o WebP.");
+    throw new StickerError(`No pudimos leer tu diseño de ${side}: subí un PNG, JPG o WebP.`);
   }
   const aspect = design.info.width / design.info.height;
-  const placement = clampPlacement(order.placement, aspect);
+  const placement = clampPlacement(print.placement, aspect);
   const widthCm = printWidthCm(placement);
   const dpi = Math.round(design.info.width / (widthCm / 2.54));
-  if (order.design.source === "upload" && dpi < MIN_DPI) {
-    throw new StickerError(`Tu diseño tiene poca resolución para ${widthCm} cm de ancho (${dpi} dpi). Achicalo o subí una imagen más grande.`);
+  if (print.design.source === "upload" && dpi < MIN_DPI) {
+    throw new StickerError(`Tu diseño de ${side} tiene poca resolución para ${widthCm} cm de ancho (${dpi} dpi). Achicalo o subí una imagen más grande.`);
   }
 
   // Production: the print area at 300 dpi, design placed as shown.
@@ -115,41 +140,48 @@ export async function buildTshirtOrder(order: TshirtOrder) {
     .toBuffer();
 
   // Preview: the same placement on the template photo.
-  const area = printArea(order.color, order.side);
+  const area = printArea(color, print.side);
   const previewW = Math.max(1, Math.round(placement.scale * area.width));
   const previewH = Math.max(1, Math.round(previewW / aspect));
-  const preview = await sharp(await publicFile(shirtTemplateSrc(order.color, order.side)))
+  const preview = await sharp(await publicFile(shirtTemplateSrc(color, print.side)))
     .composite([
       {
         input: await sharp(design.data).resize({ width: previewW, height: previewH, fit: "fill" }).png().toBuffer(),
         left: Math.round(area.left + placement.x * area.width - previewW / 2),
         top: Math.round(area.top + placement.y * area.height - previewH / 2),
-        blend: order.color === "white" ? "multiply" : "over",
+        blend: color === "white" ? "multiply" : "over",
       },
     ])
     .png()
     .toBuffer();
 
-  const total = order.sizes.reduce((sum, s) => sum + s.quantity, 0);
-  const designName = order.design.source === "catalog" ? CATALOG_DESIGNS.find((d) => d.id === (order.design as { id: string }).id)!.name : order.design.name;
+  const designName = print.design.source === "catalog" ? CATALOG_DESIGNS.find((d) => d.id === (print.design as { id: string }).id)!.name : print.design.name;
   const files: BuiltFile[] = [];
-  if (order.design.source === "upload") {
-    const extension = order.design.uploadId.split(".").pop() ?? "png";
-    files.push({ bytes: designBytes, name: `original-${designName}.${extension}`, extension, contentType: extension === "jpg" ? "image/jpeg" : `image/${extension}`, role: "original" });
+  if (print.design.source === "upload") {
+    const extension = print.design.uploadId.split(".").pop() ?? "png";
+    files.push({ bytes: designBytes, name: `original-${print.side}-${designName}.${extension}`, extension, contentType: extension === "jpg" ? "image/jpeg" : `image/${extension}`, role: "original" });
   }
-  files.push({ bytes: preview, name: `remera-${order.color}-${order.side}.png`, extension: "png", contentType: "image/png", role: "preview", width: 1080, height: 1080 });
-  files.push({ bytes: production, name: `estampa-${order.side}-${widthCm}cm.png`, extension: "png", contentType: "image/png", role: "production", width: areaW, height: areaH });
+  files.push({ bytes: preview, name: `remera-${color}-${print.side}.png`, extension: "png", contentType: "image/png", role: "preview", width: 1080, height: 1080 });
+  files.push({ bytes: production, name: `estampa-${print.side}-${widthCm}cm.png`, extension: "png", contentType: "image/png", role: "production", width: areaW, height: areaH });
 
   const config = {
-    v: 1,
-    color: order.color,
-    side: order.side,
-    design: order.design.source === "catalog" ? { source: "catalog", id: order.design.id, name: designName } : { source: "upload", name: designName },
+    side: print.side,
+    design: print.design.source === "catalog" ? { source: "catalog", id: print.design.id, name: designName } : { source: "upload", name: designName },
     placement,
     printWidthCm: widthCm,
     dpi,
-    sizes: order.sizes,
   };
-  const summary = `Remeras ${SHIRT_COLORS[order.color].toLowerCase()}s con estampa "${designName}" en ${SHIRT_SIDES[order.side].toLowerCase()} (${widthCm} cm de ancho): ${order.sizes.map((s) => `${s.size} × ${s.quantity}`).join(", ")}. Total: ${total}.`;
+  return { files, config, summary: `${side} "${designName}" (${widthCm} cm de ancho)` };
+}
+
+/** Builds every file of a T-shirt order, one side at a time. */
+export async function buildTshirtOrder(order: TshirtOrder) {
+  const built = [];
+  for (const print of order.prints) built.push(await buildPrint(order.color, print));
+
+  const total = order.sizes.reduce((sum, s) => sum + s.quantity, 0);
+  const files = built.flatMap((b) => b.files);
+  const config = { v: 2, color: order.color, prints: built.map((b) => b.config), sizes: order.sizes };
+  const summary = `Remeras ${SHIRT_COLORS[order.color].toLowerCase()}s con estampa en ${built.map((b) => b.summary).join(" y en ")}: ${order.sizes.map((s) => `${s.size} × ${s.quantity}`).join(", ")}. Total: ${total}.`;
   return { files, config, total, summary };
 }

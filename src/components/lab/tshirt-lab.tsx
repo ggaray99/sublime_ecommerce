@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useActionState, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useActionState, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { submitTshirtOrderAction, uploadLabImageAction, type LabFormState } from "@/app/encargos/lab-actions";
 import {
   CATALOG_DESIGNS,
@@ -25,13 +25,27 @@ type DesignChoice =
   | { source: "catalog"; id: string; name: string; aspect: number }
   | { source: "upload"; uploadId: string; name: string; aspect: number; src: string; widthPx: number };
 
+type Print = { design: DesignChoice | null; placement: Placement };
+
+const SIDES = Object.keys(SHIRT_SIDES) as ShirtSide[];
+const emptyPrint = (): Print => ({ design: null, placement: { scale: 0.7, x: 0.5, y: 0.35 } });
+
 const pct = (n: number) => `${(n / TEMPLATE_PX) * 100}%`;
+
+/** The aspect ratio a design is placed with; square until one is chosen. */
+const aspectOf = (print: Print) => print.design?.aspect ?? 1;
+
+/** Printed resolution of an uploaded design at its current size. */
+function dpiOf(print: Print) {
+  if (print.design?.source !== "upload") return null;
+  return Math.round(print.design.widthPx / (printWidthCm(clampPlacement(print.placement, aspectOf(print))) / 2.54));
+}
 
 export function TshirtLab() {
   const [color, setColor] = useState<ShirtColor>("black");
+  // The editor shows one side at a time; each keeps its own design and placement.
   const [side, setSide] = useState<ShirtSide>("front");
-  const [design, setDesign] = useState<DesignChoice | null>(null);
-  const [placement, setPlacement] = useState<Placement>({ scale: 0.7, x: 0.5, y: 0.35 });
+  const [prints, setPrints] = useState<Record<ShirtSide, Print>>(() => ({ front: emptyPrint(), back: emptyPrint() }));
   const [sizes, setSizes] = useState<Record<string, number>>({ M: 1 });
   const [uploadError, setUploadError] = useState("");
   const [uploading, setUploading] = useState(false);
@@ -48,14 +62,19 @@ export function TshirtLab() {
   const drag = useRef<{ dx: number; dy: number } | null>(null);
 
   const area = printArea(color, side);
-  const aspect = design?.aspect ?? 1;
+  const { design, placement } = prints[side];
+  const aspect = aspectOf(prints[side]);
   const placed = clampPlacement(placement, aspect);
   const designSrc = design ? (design.source === "catalog" ? catalogDesignSrc(design.id, color) : design.src) : null;
   const widthCm = printWidthCm(placed);
-  const dpi = design?.source === "upload" ? Math.round(design.widthPx / (widthCm / 2.54)) : null;
+  const dpi = dpiOf(prints[side]);
+  const printed = SIDES.filter((s) => prints[s].design);
+  const lowResolution = printed.filter((s) => (dpiOf(prints[s]) ?? 150) < 150);
   const total = Object.values(sizes).reduce((sum, n) => sum + (n || 0), 0);
 
-  const move = (patch: Partial<Placement>) => setPlacement((p) => clampPlacement({ ...p, ...patch }, aspect));
+  const setDesign = (target: ShirtSide, next: DesignChoice | null) => setPrints((all) => ({ ...all, [target]: { ...all[target], design: next } }));
+  const move = (patch: Partial<Placement>) =>
+    setPrints((all) => ({ ...all, [side]: { ...all[side], placement: clampPlacement({ ...all[side].placement, ...patch }, aspectOf(all[side])) } }));
   // Dragging fires many pointer events per frame: apply at most one move per frame.
   const pendingMove = useRef<Partial<Placement> | null>(null);
   const moveOnNextFrame = (patch: Partial<Placement>) => {
@@ -67,9 +86,6 @@ export function TshirtLab() {
     }
     pendingMove.current = patch;
   };
-  // Uploaded previews are object URLs: release the previous one when it changes.
-  const uploadedSrc = design?.source === "upload" ? design.src : null;
-  useEffect(() => (uploadedSrc ? () => URL.revokeObjectURL(uploadedSrc) : undefined), [uploadedSrc]);
 
   function pointerPosition(event: ReactPointerEvent) {
     const rect = areaRef.current!.getBoundingClientRect();
@@ -77,11 +93,15 @@ export function TshirtLab() {
   }
 
   function pickCatalog(id: string, name: string) {
-    setDesign({ source: "catalog", id, name, aspect: CATALOG_DESIGN_SIZE.width / CATALOG_DESIGN_SIZE.height });
+    setDesign(side, { source: "catalog", id, name, aspect: CATALOG_DESIGN_SIZE.width / CATALOG_DESIGN_SIZE.height });
   }
 
-  async function upload(file: File | undefined) {
+  async function upload(input: HTMLInputElement) {
+    const file = input.files?.[0];
     if (!file) return;
+    // Kept now: the customer may switch sides while the file travels.
+    const target = side;
+    input.value = "";
     setUploadError("");
     setUploading(true);
     const form = new FormData();
@@ -89,18 +109,20 @@ export function TshirtLab() {
     const result = await uploadLabImageAction(form);
     setUploading(false);
     if (!result.ok) return setUploadError(result.error);
-    const src = URL.createObjectURL(file);
-    const img = new window.Image();
-    img.src = src;
-    await img.decode().catch(() => undefined);
-    setDesign({ source: "upload", uploadId: result.uploadId, name: result.name, src, aspect: img.naturalWidth / img.naturalHeight || 1, widthPx: img.naturalWidth });
+    const { uploadId, name, preview, widthPx, heightPx } = result;
+    setDesign(target, { source: "upload", uploadId, name, src: preview, aspect: widthPx / heightPx || 1, widthPx });
   }
 
   const order = JSON.stringify({
     color,
-    side,
-    design: design ? (design.source === "catalog" ? { source: "catalog", id: design.id } : { source: "upload", uploadId: design.uploadId, name: design.name }) : null,
-    placement: placed,
+    prints: printed.map((s) => {
+      const chosen = prints[s].design!;
+      return {
+        side: s,
+        design: chosen.source === "catalog" ? { source: "catalog", id: chosen.id } : { source: "upload", uploadId: chosen.uploadId, name: chosen.name },
+        placement: clampPlacement(prints[s].placement, chosen.aspect),
+      };
+    }),
     sizes: Object.entries(sizes).map(([size, quantity]) => ({ size, quantity })),
   });
   const value = (key: string) => state.values?.[key] ?? "";
@@ -163,17 +185,18 @@ export function TshirtLab() {
             ))}
           </fieldset>
           <fieldset className="lab-options">
-            <legend>Estampa en</legend>
-            {(Object.keys(SHIRT_SIDES) as ShirtSide[]).map((s) => (
+            <legend>Estampa en (uno o los dos lados)</legend>
+            {SIDES.map((s, index) => (
               <label key={s} className="lab-option">
                 <input type="radio" name="shirt-side" checked={side === s} onChange={() => setSide(s)} />
-                {SHIRT_SIDES[s]}
+                {index + 1}. {SHIRT_SIDES[s]}
+                {prints[s].design ? " ✓" : ""}
               </label>
             ))}
           </fieldset>
 
           <fieldset className="lab-options lab-options--designs">
-            <legend>Diseño</legend>
+            <legend>Diseño del lado: {SHIRT_SIDES[side]}</legend>
             {CATALOG_DESIGNS.map((d) => (
               <button
                 key={d.id}
@@ -187,7 +210,7 @@ export function TshirtLab() {
               </button>
             ))}
             <label className="lab-design-pick lab-design-pick--upload">
-              <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => upload(event.currentTarget.files?.[0])} disabled={uploading} />
+              <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => upload(event.currentTarget)} disabled={uploading} />
               {uploading ? "Subiendo…" : design?.source === "upload" ? `Tuyo: ${design.name}` : "+ Subir el tuyo"}
             </label>
           </fieldset>
@@ -211,9 +234,20 @@ export function TshirtLab() {
                 Centrar
               </button>
               <p className="muted">También podés arrastrar el diseño sobre la remera.</p>
+              <button type="button" className="link-button" onClick={() => setDesign(side, null)}>
+                Quitar el diseño de este lado
+              </button>
               {dpi !== null && dpi < 150 && <p className="lab-dpi lab-dpi--bad">Resolución baja ({dpi} dpi): achicalo o subí una imagen más grande.</p>}
               {dpi !== null && dpi >= 150 && dpi < 300 && <p className="lab-dpi lab-dpi--warn">Resolución aceptable ({dpi} dpi).</p>}
             </div>
+          )}
+          {prints.front.design && !prints.back.design && side === "front" && (
+            <button type="button" className="btn" onClick={() => setSide("back")}>
+              Agregar diseño en la espalda (opcional)
+            </button>
+          )}
+          {lowResolution.some((s) => s !== side) && (
+            <p className="lab-dpi lab-dpi--bad">Revisá el lado {lowResolution.map((s) => SHIRT_SIDES[s].toLowerCase()).join(" y ")}: tiene resolución baja.</p>
           )}
         </div>
       </div>
@@ -275,7 +309,7 @@ export function TshirtLab() {
             <label htmlFor="shirt-notes">Comentarios</label>
             <textarea id="shirt-notes" name="notes" rows={3} defaultValue={value("notes")} placeholder="Opcional: tela, fecha, cualquier detalle." />
           </div>
-          <button type="submit" className="btn btn--acid btn--lg" disabled={pending || !design || total === 0 || (dpi !== null && dpi < 150)}>
+          <button type="submit" className="btn btn--acid btn--lg" disabled={pending || !printed.length || total === 0 || lowResolution.length > 0}>
             {pending ? "Preparando tu remera…" : "Pedir presupuesto"}
           </button>
           <p className="fine-print">Publicamos el presupuesto en la página privada de tu encargo: guardá el enlace. Al enviar confirmás que tenés derecho a usar la imagen que subiste.</p>

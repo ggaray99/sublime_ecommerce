@@ -135,7 +135,7 @@ El servidor recalcula el tamaño final y el DPI. La variante tiene que existir, 
 - **Almacenamiento:** `private/lab/<requestId>/` con nombres aleatorios. Nada del Lab se sirve por `/media/*`, y las descargas pasan por la ruta protegida que ya existe.
 - **Límites:**
   - archivo de hasta 15 MB (subir `bodySizeLimit` a ~16 MB; el VPS no tiene el tope de Vercel);
-  - hasta 40 megapíxeles, con `sharp({ limitInputPixels })` contra imágenes bomba;
+  - hasta 600 megapíxeles (se procesa una copia de trabajo de 40 MP, de a una por vez), con `sharp({ limitInputPixels })` contra imágenes bomba;
   - EXIF quitado y orientación corregida;
   - solo PNG, JPG y WebP.
 - **DPI:** para el tamaño elegido se exigen ≥150 dpi para aceptar y se recomiendan 300. La advertencia se calcula en el navegador y se confirma en el servidor.

@@ -1,6 +1,7 @@
 import { initializeCanvas, readPsd } from "ag-psd";
 import sharp, { type Sharp } from "sharp";
 import { DESIGN_MAX_BYTES, type DesignFileCheck } from "../../lib/designs/upload.ts";
+import { MAX_INPUT_PIXELS, WORKING_MAX_PIXELS, withImageSlot } from "../images/large.ts";
 import { deleteMediaFile, saveMediaFile } from "../media/disk.ts";
 
 // ag-psd allocates pixel buffers through a canvas even with `useImageData`. On the
@@ -20,9 +21,8 @@ initializeCanvas(
  */
 export const MAX_DESIGN_BYTES = DESIGN_MAX_BYTES;
 export const MIN_DESIGN_PX = 500;
-export const MAX_DESIGN_PX = 8000;
+export const MAX_DESIGN_PX = 40_000;
 export const PREVIEW_MAX_PX = 1200;
-const MAX_INPUT_PIXELS = 40_000_000;
 
 export class DesignFileError extends Error {}
 
@@ -68,7 +68,11 @@ async function flattenPsd(bytes: Uint8Array): Promise<Sharp> {
 }
 
 /** Validates and converts an upload. Throws DesignFileError with a message for the admin. */
-export async function prepareDesignFile(bytes: Uint8Array): Promise<PreparedDesign> {
+export function prepareDesignFile(bytes: Uint8Array): Promise<PreparedDesign> {
+  return withImageSlot(() => prepare(bytes));
+}
+
+async function prepare(bytes: Uint8Array): Promise<PreparedDesign> {
   if (!bytes.length) throw new DesignFileError("El archivo está vacío.");
   if (bytes.length > MAX_DESIGN_BYTES) throw new DesignFileError("El archivo supera los 50 MB.");
   const format = sniff(bytes);
@@ -80,28 +84,32 @@ export async function prepareDesignFile(bytes: Uint8Array): Promise<PreparedDesi
   if (format === "psd") {
     image = await flattenPsd(bytes);
   } else {
-    image = sharp(bytes, { limitInputPixels: MAX_INPUT_PIXELS });
+    image = sharp(bytes, { limitInputPixels: MAX_INPUT_PIXELS, sequentialRead: true });
   }
   try {
     // Rotate by EXIF so phone photos are not stored sideways.
-    const source = await image.rotate().png({ compressionLevel: 9 }).toBuffer({ resolveWithObject: true });
+    const size = format === "psd" ? null : await image.metadata();
+    // The strongest compression takes minutes on huge files for a few percent.
+    const compressionLevel = (size?.width ?? 0) * (size?.height ?? 0) > WORKING_MAX_PIXELS ? 6 : 9;
+    const source = await image.rotate().png({ compressionLevel }).toBuffer({ resolveWithObject: true });
     ({ width, height } = source.info);
     if (Math.min(width, height) < MIN_DESIGN_PX) {
       throw new DesignFileError(`La imagen es muy chica: necesita al menos ${MIN_DESIGN_PX} px por lado (recomendado 3000 px o más).`);
     }
     if (Math.max(width, height) > MAX_DESIGN_PX) throw new DesignFileError(`El diseño puede medir hasta ${MAX_DESIGN_PX} px por lado.`);
-    const [stats, preview] = await Promise.all([
-      sharp(source.data).stats(),
-      sharp(source.data).resize(PREVIEW_MAX_PX, PREVIEW_MAX_PX, { fit: "inside", withoutEnlargement: true }).webp({ quality: 88, alphaQuality: 100 }).toBuffer(),
-    ]);
-    const opaque = stats.isOpaque;
+    const preview = await sharp(source.data, { limitInputPixels: MAX_INPUT_PIXELS, sequentialRead: true })
+      .resize(PREVIEW_MAX_PX, PREVIEW_MAX_PX, { fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 88, alphaQuality: 100 })
+      .toBuffer();
+    // Read on the preview: the statistics of the full image would load every pixel.
+    const opaque = (await sharp(preview).stats()).isOpaque;
     const warning = opaque
       ? "La imagen no tiene fondo transparente: se va a imprimir con su fondo. Para remeras de color conviene un PNG transparente."
       : null;
     return { source: source.data, preview, width, height, opaque, format, warning };
   } catch (error) {
     if (error instanceof DesignFileError) throw error;
-    throw new DesignFileError("No pudimos leer la imagen: subí un PNG, JPG, WebP o PSD de hasta 40 megapíxeles.");
+    throw new DesignFileError("No pudimos leer la imagen: subí un PNG, JPG o WebP de hasta 600 megapíxeles, o un PSD más liviano.");
   }
 }
 
