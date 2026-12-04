@@ -2,7 +2,7 @@
 
 Para repasar antes de abrir la tienda. Actualizado el 2026-12-03.
 
-**Estado comprobado el 2026-12-03: la tienda de producción está abierta** (se abrió desde el Admin el 11/11; sin indexar) y todavía corre el código anterior. El código nuevo solo ofrece entregas configuradas: antes o junto con el despliegue hay que cargar el punto de retiro o las reglas de envío, o cerrar la tienda mientras se configura.
+**Estado al 2026-12-03: producción corre el código nuevo (`b4022b7`) y la tienda está cerrada.** Se cierra y se abre con el botón de Admin → Ajustes, que tiene prioridad sobre `SUBLIME_MAINTENANCE`. Para reabrir hay que tener cargados, como mínimo, los medios de pago, el contacto y el punto de retiro o las reglas de envío.
 
 Desplegar no cambia el mantenimiento, la indexación ni el envío de emails.
 
@@ -56,7 +56,7 @@ Desplegar no cambia el mantenimiento, la indexación ni el envío de emails.
 
 ## 8. Apertura (decisión explícita)
 
-- [ ] Abrir la tienda (`deploy/README.md`, "Abrir la tienda al público").
+- [ ] Abrir la tienda con el botón de Admin → Ajustes.
 - [ ] Indexación: `SITE_INDEXABLE=true` y **reconstruir** (`deploy/README.md`, "Lanzamiento en buscadores").
 - [ ] Search Console y sitemap.
 
