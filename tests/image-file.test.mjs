@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import sharp from "sharp";
 import { hasMediaStorage, isStoredImageUrl } from "../src/server/media/public-files.ts";
 import { ImageFileError, inspectImage, MAX_IMAGE_BYTES } from "../src/server/media/image-file.ts";
+import { prepareImage, WEB_MAX_SIDE } from "../src/server/media/prepare-image.ts";
 
 const image = async (format, width, height, options = {}) =>
   new Uint8Array(
@@ -52,11 +53,30 @@ describe("image upload validation (type from bytes, size, dimensions)", () => {
   });
 
   it("rejects images that are too small, too large in pixels or in bytes", async () => {
-    rejects(await image("png", 300, 900), /entre 400 y 4000 px/);
-    rejects(await image("jpeg", 4100, 1000), /entre 400 y 4000 px/);
+    rejects(await image("png", 300, 900), /al menos 400 px/);
+    rejects(await image("png", 40_100, 400), /hasta 40000 px por lado/);
     const huge = new Uint8Array(MAX_IMAGE_BYTES + 1);
     huge.set([0xff, 0xd8, 0xff]);
-    rejects(huge, /supera 4 MB/);
+    rejects(huge, /supera 50 MB/);
+  });
+
+  it("stores a small image exactly as uploaded", async () => {
+    const bytes = await image("jpeg", 1200, 800);
+    const prepared = await prepareImage(bytes);
+    assert.equal(prepared.bytes, bytes);
+    assert.equal(prepared.info.type, "image/jpeg");
+  });
+
+  it("accepts a huge image and stores a light copy for the store", async () => {
+    const prepared = await prepareImage(await image("png", 9000, 6000));
+    assert.deepEqual([prepared.info.type, prepared.info.width, prepared.info.height], ["image/webp", WEB_MAX_SIDE, 1600]);
+    assert.ok(prepared.bytes.length < MAX_IMAGE_BYTES);
+    assert.equal(prepared.info.size, prepared.bytes.length);
+  });
+
+  it("reports a large image it cannot decode", async () => {
+    const broken = (await image("png", 9000, 6000)).subarray(0, 200);
+    await assert.rejects(prepareImage(broken), (error) => error instanceof ImageFileError && /No pudimos leer/.test(error.message));
   });
 
   it("rejects truncated files whose size cannot be read", async () => {

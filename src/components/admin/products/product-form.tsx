@@ -64,7 +64,7 @@ const STATUS_OPTIONS: SelectOption[] = [
 ];
 
 const ACCEPT = "image/jpeg,image/png,image/webp";
-const FILE_HINT = "JPG, PNG o WebP, hasta 4 MB, entre 400 y 4000 px por lado.";
+const FILE_HINT = "JPG, PNG o WebP, hasta 50 MB y 600 megapíxeles, mínimo 400 px por lado. Las grandes se achican solas para la tienda.";
 
 type FieldsProps = {
   state: AdminFormState;

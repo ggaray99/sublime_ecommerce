@@ -5,7 +5,8 @@ import { catalogChanged, dataError, formValues, requireAdmin, type AdminFormStat
 import { getCategoryRepository } from "@/server/admin/session";
 import { parseCategoryCreate, parseCategoryUpdate } from "@/server/admin/validation";
 import { deleteStoredImage, hasMediaStorage, storeImage } from "@/server/media/public-files";
-import { ImageFileError, inspectImage, type ImageInfo } from "@/server/media/image-file";
+import { ImageFileError, type ImageInfo } from "@/server/media/image-file";
+import { prepareImage } from "@/server/media/prepare-image";
 import type { Admin } from "@/server/admin/repository";
 
 /** Forms send the checkbox only when it is checked; the validator expects "on"/"off". */
@@ -16,9 +17,8 @@ async function readOptionalImage(form: FormData): Promise<{ bytes: Uint8Array; i
   const file = form.get("file");
   if (!(file instanceof File) || !file.size) return null;
   if (!hasMediaStorage()) return { error: "La carga de imágenes no está configurada en este entorno." };
-  const bytes = new Uint8Array(await file.arrayBuffer());
   try {
-    return { bytes, info: inspectImage(bytes) };
+    return await prepareImage(new Uint8Array(await file.arrayBuffer()));
   } catch (error) {
     if (error instanceof ImageFileError) return { error: error.message };
     throw error;
@@ -87,8 +87,8 @@ export async function uploadCategoryImageAction(_state: AdminFormState, form: Fo
   try {
     const repo = getCategoryRepository();
     await repo.getCategory(categoryId);
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    await replaceCategoryImage(admin, categoryId, bytes, inspectImage(bytes));
+    const { bytes, info } = await prepareImage(new Uint8Array(await file.arrayBuffer()));
+    await replaceCategoryImage(admin, categoryId, bytes, info);
   } catch (error) {
     return dataError(error);
   }

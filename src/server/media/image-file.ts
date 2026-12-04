@@ -7,10 +7,11 @@
 export type ImageType = "image/jpeg" | "image/png" | "image/webp";
 export type ImageInfo = { type: ImageType; width: number; height: number; size: number; extension: "jpg" | "png" | "webp" };
 
-/** Vercel Functions accept request bodies up to 4.5 MB; keep room for the form overhead. */
-export const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+/** The same ceilings as design uploads; large photos are shrunk before storing (prepare-image). */
+export const MAX_IMAGE_BYTES = 50 * 1024 * 1024;
 export const MIN_IMAGE_SIDE = 400;
-export const MAX_IMAGE_SIDE = 4000;
+export const MAX_IMAGE_SIDE = 40_000;
+export const MAX_IMAGE_PIXELS = 600_000_000;
 
 export class ImageFileError extends Error {}
 
@@ -72,13 +73,16 @@ export function sniffImage(bytes: Uint8Array): { type: ImageType; extension: Ima
 /** Validates an uploaded image; throws ImageFileError with a message for people. */
 export function inspectImage(bytes: Uint8Array): ImageInfo {
   if (!bytes.length) throw new ImageFileError("Elegí una imagen.");
-  if (bytes.length > MAX_IMAGE_BYTES) throw new ImageFileError("La imagen supera 4 MB. Exportala más liviana (por ejemplo, WebP o JPG).");
+  if (bytes.length > MAX_IMAGE_BYTES) throw new ImageFileError("La imagen supera 50 MB. Exportala más liviana (por ejemplo, WebP o JPG).");
   const found = detect(bytes);
   if (!found) throw new ImageFileError("Formato no admitido: subí una imagen JPG, PNG o WebP.");
   if (!found.size) throw new ImageFileError("No pudimos leer las medidas de la imagen. Probá exportarla de nuevo.");
   const { width, height } = found.size;
-  if (Math.min(width, height) < MIN_IMAGE_SIDE || Math.max(width, height) > MAX_IMAGE_SIDE) {
-    throw new ImageFileError(`La imagen mide ${width}×${height} px: cada lado debe estar entre ${MIN_IMAGE_SIDE} y ${MAX_IMAGE_SIDE} px.`);
+  if (Math.min(width, height) < MIN_IMAGE_SIDE) {
+    throw new ImageFileError(`La imagen mide ${width}×${height} px: necesita al menos ${MIN_IMAGE_SIDE} px por lado.`);
+  }
+  if (Math.max(width, height) > MAX_IMAGE_SIDE || width * height > MAX_IMAGE_PIXELS) {
+    throw new ImageFileError(`La imagen mide ${width}×${height} px: puede tener hasta ${MAX_IMAGE_SIDE} px por lado y 600 megapíxeles.`);
   }
   return { type: found.type, extension: found.extension, width, height, size: bytes.length };
 }

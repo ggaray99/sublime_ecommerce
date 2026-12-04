@@ -127,7 +127,7 @@ export function ImageAltForm({ productId, imageId, alt, position }: { productId:
 }
 
 const ACCEPT = "image/jpeg,image/png,image/webp";
-const FILE_HINT = "JPG, PNG o WebP, hasta 4 MB, entre 400 y 4000 px por lado.";
+const FILE_HINT = "JPG, PNG o WebP, hasta 50 MB y 600 megapíxeles, mínimo 400 px por lado. Las grandes se achican solas para la tienda.";
 const UPLOAD_LABELS = { file: "Archivo", alt: "Texto alternativo" };
 
 /** New photo: same action and validation as before. */

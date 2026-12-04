@@ -11,7 +11,7 @@ import { NEW_CATEGORY_OPTION } from "@/lib/naming";
 import { parseProductExtras } from "@/server/admin/product-extras";
 import { parseOptionDefinitions } from "@/server/admin/variants";
 import { deleteStoredImage, hasMediaStorage, storeImage } from "@/server/media/public-files";
-import { inspectImage } from "@/server/media/image-file";
+import { prepareImage } from "@/server/media/prepare-image";
 import type { ImageMove } from "@/server/admin/images-repository";
 import { changeProducts } from "@/server/admin/product-changes";
 import { PRODUCT_STATUSES, type ProductStatus } from "@/server/admin/validation";
@@ -45,10 +45,10 @@ export async function createProductAction(_state: AdminFormState, form: FormData
 
   const file = form.get("file");
   const photo = file instanceof File && file.size && hasMediaStorage() ? new Uint8Array(await file.arrayBuffer()) : null;
-  let photoInfo: ReturnType<typeof inspectImage> | null = null;
+  let prepared: Awaited<ReturnType<typeof prepareImage>> | null = null;
   if (photo) {
     try {
-      photoInfo = inspectImage(photo);
+      prepared = await prepareImage(photo);
     } catch (error) {
       return { ...dataError(error, values), fields: { file: (error as Error).message } };
     }
@@ -79,12 +79,12 @@ export async function createProductAction(_state: AdminFormState, form: FormData
   }
 
   let photoFailed = false;
-  if (photo && photoInfo) {
+  if (prepared) {
     let stored: { url: string; pathname: string } | null = null;
     try {
-      stored = await storeImage(`productos/${productId}`, photo, photoInfo);
+      stored = await storeImage(`productos/${productId}`, prepared.bytes, prepared.info);
       const alt = values.alt?.trim().slice(0, 200) || parsed.value.name;
-      await getImageRepository().addImage(admin, productId, { ...stored, alt, info: photoInfo });
+      await getImageRepository().addImage(admin, productId, { ...stored, alt, info: prepared.info });
     } catch (error) {
       console.warn("[admin] product created but its photo failed", { productId, error: (error as Error).message });
       if (stored) await deleteStoredImage(stored.url);
@@ -207,8 +207,7 @@ export async function uploadProductImageAction(_state: AdminFormState, form: For
   let stored: { url: string; pathname: string } | null = null;
   try {
     await getAdminRepository().getProduct(productId);
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const info = inspectImage(bytes);
+    const { bytes, info } = await prepareImage(new Uint8Array(await file.arrayBuffer()));
     stored = await storeImage(`productos/${productId}`, bytes, info);
     await getImageRepository().addImage(admin, productId, { ...stored, alt: alt.value.alt, info });
   } catch (error) {
