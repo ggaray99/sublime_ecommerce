@@ -359,7 +359,14 @@ describe("email dispatcher (PGlite)", () => {
     await log.retry(ADMIN, String(row.id), 48);
     await service().run();
     assert.equal(sent.length, 1);
-    assert.equal(sent[0].idempotencyKey, row.dedup_key);
+    assert.equal(sent[0].idempotencyKey, `test:${row.dedup_key}`);
+  });
+
+  it("keeps provider keys of the store apart from the test environment's, which shares the account", async () => {
+    await place();
+    await service({ ...ENV, SUBLIME_ENV: "production", SUBLIME_EMAIL_IN_PRODUCTION: "enabled" }).run();
+    const [row] = await rows();
+    assert.equal(sent[0].idempotencyKey, `prod:${row.dedup_key}`);
   });
 
   it("a permanent rejection fails at once", async () => {

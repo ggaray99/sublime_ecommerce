@@ -7,7 +7,7 @@ One service (`src/server/email/`) sends every email: account, orders, payments, 
 1. **Events.** The app already records what happens (`order_events`, `payments`, `notification_outbox` rows `request.*`). The minute cron (`POST /api/internal/outbox`, `deploy/outbox.sh`) turns new events into rows of `email_messages`. The webhook channel (`NOTIFY_WEBHOOK_URL`) is independent and unchanged.
 2. **Send log.** `email_messages` is both queue and log. A unique `dedup_key` per event means a repeated run, webhook or submit never creates a second email.
 3. **Composition at send time.** The message is built from the current records, so private links are never stored and a notice overtaken by a later change is marked "skipped" instead of saying something untrue.
-4. **Delivery.** A provider adapter (`transport.ts`). Up to 5 attempts with backoff (1, 5, 15 and 60 minutes). A permanent rejection (HTTP 400/422) fails at once. The dedup key is sent as Resend's `Idempotency-Key`, which Resend keeps for 24 hours.
+4. **Delivery.** A provider adapter (`transport.ts`). Up to 5 attempts with backoff (1, 5, 15 and 60 minutes). A permanent rejection (HTTP 400/422) fails at once. The dedup key, prefixed with the environment (`prod:` or `test:`, since both share one provider account), is sent as Resend's `Idempotency-Key`, which Resend keeps for 24 hours.
 5. **Admin.** `/admin/emails` lists every message with its state and error, and retries failed, skipped, expired or simulated ones. A sent message cannot be resent.
 
 ### Never stale history

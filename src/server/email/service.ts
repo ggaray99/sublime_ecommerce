@@ -34,7 +34,8 @@ export function createEmailService({ sql, config, transport, logger = console.wa
     html: content.html,
     text: content.text,
     headers: content.headers,
-    idempotencyKey: message.dedupKey,
+    // Some keys are built from per-database numbers, and staging and the store share a provider account.
+    idempotencyKey: `${config.production ? "prod" : "test"}:${message.dedupKey}`,
   });
 
   const blocked = (recipient: string) => config.mode === "resend" && !recipientAllowed(config, recipient);
