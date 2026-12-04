@@ -1,5 +1,7 @@
 "use client";
 
+import { ThemesField, type ThemeOption } from "@/components/admin/design-forms";
+import { PRODUCT_KIND_LABELS, PRODUCT_KINDS } from "@/lib/catalog-kinds";
 import { createContext, useActionState, useContext, useState, type ReactNode } from "react";
 import { createProductAction, updateProductAction } from "@/app/admin/actions";
 import { Button, Card, Input, Select, Textarea, type SelectOption } from "@/components/admin/ui";
@@ -16,6 +18,10 @@ export type ProductFormValues = {
   description: string;
   categoryId: string;
   theme: string;
+  productType: string;
+  /** Checked subcategory ids, joined with commas. */
+  themeIds: string;
+  newTheme: string;
   tags: string;
   details: string;
   featured: boolean;
@@ -33,7 +39,10 @@ const DATA_LABELS: Record<string, string> = {
   details: "Material y uso",
   status: "Estado",
   categoryId: "Categoría",
-  theme: "Temática",
+  theme: "Subcategoría",
+  productType: "Producto",
+  themeIds: "Subcategorías",
+  newTheme: "Nueva subcategoría",
   tags: "Etiquetas",
   catalogCode: "Código de catálogo",
 };
@@ -126,20 +135,22 @@ function ContentFields({
   );
 }
 
-/** Category, theme, tags, catalog code and featured: the "Organización" card. */
+const TYPE_OPTIONS = PRODUCT_KINDS.map((kind) => ({ value: kind, label: PRODUCT_KIND_LABELS[kind] }));
+
+/** Category, product type, subcategories, tags, catalog code and featured: the "Organización" card. */
 function OrganizationFields({
   state,
   value,
   idPrefix,
   form,
   categories,
-  themes,
+  subcategories,
   featured,
   withCategory = true,
   numberingCategory = null,
 }: FieldsProps & {
   categories: SelectOption[];
-  themes: SelectOption[];
+  subcategories: ThemeOption[];
   featured: boolean;
   /** Creating, the category is chosen with the name (it numbers it). */
   withCategory?: boolean;
@@ -167,7 +178,10 @@ function OrganizationFields({
           }
         />
       )}
-      <Select id={id("theme")} form={form} name="theme" label="Temática" required options={themes} defaultValue={value("theme")} error={error("theme")} />
+      {/* The old fixed theme is kept as saved; subcategories replaced it. */}
+      <input type="hidden" form={form} name="theme" value={value("theme")} />
+      <Select id={id("productType")} form={form} name="productType" label="Producto" required options={TYPE_OPTIONS} defaultValue={value("productType")} error={error("productType")} hint="Con esto se filtra en la tienda." />
+      <ThemesField state={state} form={form} themes={subcategories} checked={value("themeIds").split(",").filter(Boolean)} newTheme={value("newTheme")} />
       <Input id={id("tags")} form={form} name="tags" label="Etiquetas" hint="Separadas por coma. Se usan en la búsqueda." defaultValue={value("tags")} error={error("tags")} />
       <Input
         id={id("catalogCode")}
@@ -314,7 +328,7 @@ export function ProductDataCard({
   );
 }
 
-export function ProductOrganizationCard({ categories, themes }: { categories: SelectOption[]; themes: SelectOption[] }) {
+export function ProductOrganizationCard({ categories, subcategories }: { categories: SelectOption[]; subcategories: ThemeOption[] }) {
   const { state, pending, initial, naming } = useProductData();
   const { value, featured } = valuesOf(state, initial);
   return (
@@ -334,7 +348,7 @@ export function ProductOrganizationCard({ categories, themes }: { categories: Se
         idPrefix={EDIT_PREFIX}
         form={DATA_FORM_ID}
         categories={categories}
-        themes={themes}
+        subcategories={subcategories}
         featured={featured}
         numberingCategory={naming?.categoryLabel ?? null}
       />
@@ -351,13 +365,13 @@ const CREATE_PREFIX = "new-product";
 export function NewProductForm({
   initial,
   categories,
-  themes,
+  subcategories,
   uploadsEnabled,
   nextNames,
 }: {
   initial: ProductFormValues;
   categories: SelectOption[];
-  themes: SelectOption[];
+  subcategories: ThemeOption[];
   uploadsEnabled: boolean;
   /** The next automatic name per category id (a preview; the number is taken on save). */
   nextNames: Record<string, string>;
@@ -463,7 +477,7 @@ export function NewProductForm({
             value={value}
             idPrefix={CREATE_PREFIX}
             categories={categories}
-            themes={themes}
+            subcategories={subcategories}
             featured={featured}
             withCategory={false}
           />

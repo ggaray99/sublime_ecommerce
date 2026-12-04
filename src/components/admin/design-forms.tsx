@@ -259,14 +259,17 @@ function KindsField({
  * Existing themes as checkboxes, plus a text box to add a new one: it is created
  * on save (or the one with the same name is reused) and linked to the design.
  */
-function ThemesField({
+export function ThemesField({
   state,
+  form,
   themes,
   checked,
   newTheme,
   numberingTheme = null,
 }: {
   state: AdminFormState;
+  /** When the fields sit outside their <form>. */
+  form?: string;
   themes: ThemeOption[];
   checked: string[];
   newTheme: string;
@@ -284,10 +287,10 @@ function ThemesField({
         undefined
       }
     >
-      <legend>{numberingTheme ? "Temáticas actuales" : "Temáticas"}</legend>
+      <legend>{numberingTheme ? "Subcategorías actuales" : "Subcategorías"}</legend>
       {numberingTheme && (
         <p className="field__hint" id={`${id}-numbering`}>
-          Temática de numeración (histórica): <strong>{numberingTheme.label}</strong>. No cambia nunca. Las marcadas son las temáticas
+          Subcategoría de numeración (histórica): <strong>{numberingTheme.label}</strong>. No cambia nunca. Las marcadas son las subcategorías
           actuales: quitar o sumar cualquiera no cambia el nombre, el número ni la URL.
         </p>
       )}
@@ -295,7 +298,7 @@ function ThemesField({
         <div className="design-form__chips">
           {themes.map((theme) => (
             <label key={theme.id} className="design-chip">
-              <input name="themes" type="checkbox" value={theme.id} defaultChecked={checked.includes(theme.id)} />
+              <input form={form} name="themes" type="checkbox" value={theme.id} defaultChecked={checked.includes(theme.id)} />
               {theme.label}
               {theme.active === false && <span className="badge">Archivada</span>}
               {theme.id === numberingTheme?.id && <span className="badge badge--pending">Numeración</span>}
@@ -304,13 +307,14 @@ function ThemesField({
         </div>
       ) : (
         <p className="field__hint" id={`${id}-empty`}>
-          Todavía no hay temáticas: creá la primera acá abajo.
+          Todavía no hay subcategorías: creá la primera acá abajo.
         </p>
       )}
       <div className="field design-form__new-theme">
-        <label htmlFor={`${id}-new`}>Nueva temática</label>
+        <label htmlFor={`${id}-new`}>Nueva subcategoría</label>
         <input
           id={`${id}-new`}
+          form={form}
           name="newTheme"
           type="text"
           maxLength={60}
@@ -339,7 +343,7 @@ function ThemesField({
 }
 
 const NAME_REQUIRED = "Poné un nombre para el diseño.";
-const NAME_THEME_REQUIRED = "Elegí la temática que numera el diseño.";
+const NAME_THEME_REQUIRED = "Elegí la subcategoría que numera el diseño.";
 
 /** Labels compared the way themes are matched on save: case, accents and punctuation aside. */
 const themeKey = (label: string) =>
@@ -423,7 +427,7 @@ function DesignNameField({
     <div className="design-form__stack">
       {creating && (
         <div className="field">
-          <label htmlFor={`${id}-theme`}>Temática del nombre *</label>
+          <label htmlFor={`${id}-theme`}>Subcategoría del nombre *</label>
           <select
             id={`${id}-theme`}
             name="nameTheme"
@@ -432,16 +436,16 @@ function DesignNameField({
             aria-invalid={Boolean(themeError)}
             aria-describedby={[`${id}-theme-hint`, themeError ? `${id}-theme-error` : ""].filter(Boolean).join(" ")}
           >
-            <option value="">Elegí una temática</option>
+            <option value="">Elegí una subcategoría</option>
             {themes.map((theme) => (
               <option key={theme.id} value={theme.id}>
                 {theme.label}
               </option>
             ))}
-            <option value={NEW_GROUP_OPTION}>Nueva temática…</option>
+            <option value={NEW_GROUP_OPTION}>Nueva subcategoría…</option>
           </select>
           <p className="field__hint" id={`${id}-theme-hint`}>
-            Numera el diseño («Perros 04») y queda marcada entre sus temáticas.
+            Numera el diseño («Perros 04») y queda marcada entre sus subcategorías.
           </p>
           {themeError && (
             <p className="field__error" id={`${id}-theme-error`}>
@@ -452,7 +456,7 @@ function DesignNameField({
       )}
       {creating && themeChoice === NEW_GROUP_OPTION && (
         <div className="field">
-          <label htmlFor={`${id}-new-theme`}>Nombre de la nueva temática *</label>
+          <label htmlFor={`${id}-new-theme`}>Nombre de la nueva subcategoría *</label>
           <input
             id={`${id}-new-theme`}
             name="nameNewTheme"
@@ -491,7 +495,7 @@ function DesignNameField({
             setTyped(event.currentTarget.value);
             setAuto(false);
           }}
-          placeholder={creating ? "Elegí la temática para generar el nombre" : undefined}
+          placeholder={creating ? "Elegí la subcategoría para generar el nombre" : undefined}
           aria-invalid={Boolean(nameError)}
           aria-describedby={[hintId, nameError ? `${id}-name-error` : "", looksAutomatic ? `${id}-name-warning` : ""].filter(Boolean).join(" ")}
         />
@@ -501,7 +505,7 @@ function DesignNameField({
               ? themeChoice === NEW_GROUP_OPTION && !existingNew
                 ? "Número estimativo: el definitivo se asigna al guardar. Podés escribir otro nombre; igual toma el número."
                 : "Nombre automático: el número se confirma al guardar. Podés escribir otro; igual toma el número."
-              : "Nombre propio: el diseño igual toma el próximo número de su temática."
+              : "Nombre propio: el diseño igual toma el próximo número de su subcategoría."
             : loadNumber
               ? `Número de carga: ${loadNumber}. Cambiar el nombre no cambia el número ni la URL.`
               : "Sin número de carga (diseño anterior a los nombres automáticos). Cambiar el nombre no cambia la URL."}

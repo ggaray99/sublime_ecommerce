@@ -1,5 +1,7 @@
 "use server";
 
+import { getDesignRepository, getProductMetaRepository } from "@/server/admin/session";
+import { parseProductMeta } from "@/server/catalog/product-meta";
 import { redirect } from "next/navigation";
 import { catalogChanged, dataError, formValues, requireAdmin, type AdminFormState } from "@/server/admin/guard";
 import { parseImageAlt, parsePesos, parseProductCreate, parseProductUpdate, parseStockCount } from "@/server/admin/validation";
@@ -33,8 +35,12 @@ export async function createProductAction(_state: AdminFormState, form: FormData
   // A valid placeholder id while the new category does not exist yet; replaced below.
   const parsed = parseProductCreate(creatingCategory ? { ...values, categoryId: "nueva-categoria" } : values, { adminForm: true });
   const newCategory = creatingCategory ? parseNewCategory(values.newCategory ?? "") : null;
-  if (!parsed.ok || (newCategory && !newCategory.ok)) {
-    return { fields: { ...(parsed.ok ? {} : parsed.errors), ...(newCategory && !newCategory.ok ? newCategory.errors : {}) }, values };
+  const meta = readProductMeta(form, values);
+  if (!parsed.ok || (newCategory && !newCategory.ok) || (meta && !meta.ok)) {
+    return {
+      fields: { ...(parsed.ok ? {} : parsed.errors), ...(newCategory && !newCategory.ok ? newCategory.errors : {}), ...(meta && !meta.ok ? meta.errors : {}) },
+      values,
+    };
   }
 
   const file = form.get("file");
@@ -57,7 +63,14 @@ export async function createProductAction(_state: AdminFormState, form: FormData
       if ("error" in created) return { fields: { newCategory: created.error }, values };
       categoryId = createdCategory = created.id;
     }
+    // A new subcategory first: a refused name must not leave a half-classified product.
+    const classification = meta?.ok ? { ...meta.value, themeIds: [...meta.value.themeIds] } : null;
+    if (classification?.newTheme) {
+      classification.themeIds.push((await getDesignRepository().createTheme(admin, classification.newTheme)).id);
+      classification.newTheme = "";
+    }
     productId = (await getAdminRepository().createProduct(admin, { ...parsed.value, categoryId })).id;
+    if (classification) await getProductMetaRepository().save(admin, productId, classification);
   } catch (error) {
     if (!createdCategory) return dataError(error, values);
     // The new category exists already: list it and keep it chosen, so sending again does not try to create it twice.
@@ -82,6 +95,13 @@ export async function createProductAction(_state: AdminFormState, form: FormData
   redirect(`/admin/productos/${productId}?creado=1${photoFailed ? "&imagen=error" : ""}`);
 }
 
+/** Type and subcategories of the product form; null when the form does not carry them. Keeps the checked boxes in `values`. */
+function readProductMeta(form: FormData, values: Record<string, string>) {
+  if (!form.has("productType")) return null;
+  values.themeIds = form.getAll("themes").map(String).join(",");
+  return parseProductMeta(values);
+}
+
 export async function updateProductAction(_state: AdminFormState, form: FormData): Promise<AdminFormState> {
   const admin = await requireAdmin();
   const values = formValues(form);
@@ -90,8 +110,10 @@ export async function updateProductAction(_state: AdminFormState, form: FormData
   try {
     const product = await repo.getProduct(productId);
     const parsed = parseProductUpdate(values, product.requiresQuote, { adminForm: true });
-    if (!parsed.ok) return { fields: parsed.errors, values };
+    const meta = readProductMeta(form, values);
+    if (!parsed.ok || (meta && !meta.ok)) return { fields: { ...(parsed.ok ? {} : parsed.errors), ...(meta && !meta.ok ? meta.errors : {}) }, values };
     await repo.updateProduct(admin, productId, parsed.value);
+    if (meta?.ok) await getProductMetaRepository().save(admin, productId, meta.value);
   } catch (error) {
     return dataError(error, values);
   }
@@ -265,7 +287,9 @@ export async function updateVariantAction(_state: AdminFormState, form: FormData
 /** Copies a product as a draft and opens the copy. */
 export async function duplicateProductAction(form: FormData): Promise<void> {
   const admin = await requireAdmin();
-  const copy = await getAdminRepository().duplicateProduct(admin, String(form.get("productId") ?? ""));
+  const sourceId = String(form.get("productId") ?? "");
+  const copy = await getAdminRepository().duplicateProduct(admin, sourceId);
+  await getProductMetaRepository().save(admin, copy.id, { ...(await getProductMetaRepository().get(sourceId)), newTheme: "" });
   catalogChanged("/admin/productos");
   redirect(`/admin/productos/${copy.id}?copia=1`);
 }

@@ -134,7 +134,7 @@ export function nameParams(label: string, customName?: string | null): NameParam
 }
 
 const notFound = (entity: NamedEntity) =>
-  new AdminDataError("not_found", entity === "design" ? "La temática no existe." : "La categoría no existe.");
+  new AdminDataError("not_found", entity === "design" ? "La subcategoría no existe." : "La categoría no existe.");
 
 export function createNamingRepository(sql: QueryFn) {
   /** The current label of a group, or null when it does not exist. */

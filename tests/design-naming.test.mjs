@@ -54,8 +54,8 @@ describe("design form input with automatic names", () => {
   });
 
   it("requires the name theme, or a new one, when creating", () => {
-    assert.equal(parseDesignInput({ ...base, nameMode: "auto" }, {}, known).errors.nameThemeId, "Elegí la temática que numera el diseño.");
-    assert.equal(parseDesignInput({ ...base, nameMode: "auto", nameTheme: "22222222-2222-4222-8222-222222222222" }, {}, known).errors.nameThemeId, "Elegí una temática de la lista.");
+    assert.equal(parseDesignInput({ ...base, nameMode: "auto" }, {}, known).errors.nameThemeId, "Elegí la subcategoría que numera el diseño.");
+    assert.equal(parseDesignInput({ ...base, nameMode: "auto", nameTheme: "22222222-2222-4222-8222-222222222222" }, {}, known).errors.nameThemeId, "Elegí una subcategoría de la lista.");
     const typed = parseDesignInput({ ...base, nameMode: "auto", nameTheme: "nueva" }, {}, known);
     assert.equal(typed.ok, true);
     assert.equal(typed.value.nameThemeId, null, "created by the action on save");

@@ -24,7 +24,7 @@ async function change(form: FormData, run: (admin: Admin, values: Record<string,
 export async function createThemeAction(_state: AdminFormState, form: FormData): Promise<AdminFormState> {
   return change(form, async (admin, values) => {
     await getThemeAdminRepository().create(admin, values.label ?? "");
-    return "Temática creada.";
+    return "Subcategoría creada.";
   });
 }
 
@@ -39,7 +39,7 @@ export async function setThemeActiveAction(_state: AdminFormState, form: FormDat
   return change(form, async (admin, values) => {
     const active = values.active === "true";
     await getThemeAdminRepository().setActive(admin, values.themeId ?? "", active);
-    return active ? "Temática reactivada." : "Temática archivada: ya no aparece en la tienda ni en diseños nuevos.";
+    return active ? "Subcategoría reactivada." : "Subcategoría archivada: ya no aparece en la tienda ni en diseños nuevos.";
   });
 }
 

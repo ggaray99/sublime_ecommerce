@@ -61,7 +61,7 @@ const GROUPS: NavGroup[] = [
       { href: "/admin/disenos", label: "Diseños", icon: "image" },
       { href: "/admin/soportes", label: "Soportes", icon: "shirt" },
       { href: "/admin/categorias", label: "Categorías", icon: "folder" },
-      { href: "/admin/tematicas", label: "Temáticas", icon: "tag" },
+      { href: "/admin/tematicas", label: "Subcategorías", icon: "tag" },
     ],
   },
   {

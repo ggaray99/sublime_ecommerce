@@ -1,4 +1,4 @@
-// Design themes (temáticas): list, create or reuse, link to designs, show in the store.
+// Design themes (subcategorías): list, create or reuse, link to designs, show in the store.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -27,9 +27,9 @@ describe("theme labels", () => {
   });
 
   it("rejects an empty label, a long one and one without letters or numbers", () => {
-    assert.deepEqual(parseThemeLabel("   "), { ok: false, error: "Escribí el nombre de la temática." });
-    assert.deepEqual(parseThemeLabel("a".repeat(61)), { ok: false, error: "La temática puede tener hasta 60 caracteres." });
-    assert.deepEqual(parseThemeLabel("¡¡!!"), { ok: false, error: "La temática necesita al menos una letra o un número." });
+    assert.deepEqual(parseThemeLabel("   "), { ok: false, error: "Escribí el nombre de la subcategoría." });
+    assert.deepEqual(parseThemeLabel("a".repeat(61)), { ok: false, error: "La subcategoría puede tener hasta 60 caracteres." });
+    assert.deepEqual(parseThemeLabel("¡¡!!"), { ok: false, error: "La subcategoría necesita al menos una letra o un número." });
   });
 });
 
@@ -50,9 +50,9 @@ describe("design input themes", () => {
   it("rejects a theme that is not in the list", () => {
     const result = parseDesignInput({ name: "Ola", themes: [known[0].id, MISSING] }, {}, known);
     assert.equal(result.ok, false);
-    assert.equal(result.errors.themeIds, "Elegí temáticas de la lista.");
+    assert.equal(result.errors.themeIds, "Elegí subcategorías de la lista.");
     const malformed = parseDesignInput({ name: "Ola", themes: ["rock"] });
-    assert.equal(malformed.errors.themeIds, "Elegí temáticas de la lista.");
+    assert.equal(malformed.errors.themeIds, "Elegí subcategorías de la lista.");
   });
 
   it("a design without themes parses exactly as before, with an empty theme list", () => {
@@ -132,7 +132,7 @@ describe("theme repository", () => {
   it("refuses an invalid label with its message", async () => {
     await assert.rejects(
       () => designs.createTheme(admin, "  "),
-      (error) => error instanceof AdminDataError && error.message === "Escribí el nombre de la temática.",
+      (error) => error instanceof AdminDataError && error.message === "Escribí el nombre de la subcategoría.",
     );
   });
 
@@ -164,11 +164,11 @@ describe("theme repository", () => {
     const designsBefore = Number((await db.query(`SELECT count(*)::int AS n FROM designs`)).rows[0].n);
     await assert.rejects(
       () => designs.createDesign(admin, input({ slug: "tematica-fantasma", themeIds: [MISSING] })),
-      (error) => error instanceof AdminDataError && error.code === "not_found" && error.message === "La temática no existe.",
+      (error) => error instanceof AdminDataError && error.code === "not_found" && error.message === "La subcategoría no existe.",
     );
     await assert.rejects(
       () => designs.createDesign(admin, input({ slug: "tematica-rota", themeIds: ["rock"] })),
-      (error) => error instanceof AdminDataError && error.message === "La temática no existe.",
+      (error) => error instanceof AdminDataError && error.message === "La subcategoría no existe.",
     );
     assert.equal(Number((await db.query(`SELECT count(*)::int AS n FROM designs`)).rows[0].n), designsBefore);
 
@@ -176,7 +176,7 @@ describe("theme repository", () => {
     const id = await designs.createDesign(admin, input({ slug: "tematica-update", themeIds: [animales.id] }));
     await assert.rejects(
       () => designs.updateDesign(admin, id, input({ slug: "tematica-update", name: "Otro nombre", themeIds: [MISSING] })),
-      (error) => error instanceof AdminDataError && error.message === "La temática no existe.",
+      (error) => error instanceof AdminDataError && error.message === "La subcategoría no existe.",
     );
     const kept = await designs.getDesign(id);
     assert.equal(kept.name, "Gato astronauta");

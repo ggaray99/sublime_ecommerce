@@ -51,7 +51,7 @@ describe("theme administration", () => {
       ["Perros", true, 0],
       ["Rock", true, 0],
     ]);
-    await assert.rejects(() => themes.create(admin, "PERROS"), conflict(/Ya existe una temática/));
+    await assert.rejects(() => themes.create(admin, "PERROS"), conflict(/Ya existe una subcategoría/));
     await assert.rejects(() => themes.create(admin, "  "), conflict(/Escribí el nombre/));
   });
 
@@ -75,7 +75,7 @@ describe("theme administration", () => {
     const second = await designs.createDesign(admin, input({ slug: "", name: "", nameMode: "auto", nameThemeId: perros.id }));
     assert.equal((await designs.getDesign(second)).name, "Canes 02");
     assert.equal((await themes.get(perros.id)).slug, "canes");
-    await assert.rejects(() => themes.rename(admin, perros.id, "rock"), conflict(/Ya existe una temática/));
+    await assert.rejects(() => themes.rename(admin, perros.id, "rock"), conflict(/Ya existe una subcategoría/));
     const counts = await themes.get(perros.id);
     assert.deepEqual([counts.designCount, counts.numberedCount, counts.lastNumber], [2, 2, 2]);
   });

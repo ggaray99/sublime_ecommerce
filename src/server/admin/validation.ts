@@ -105,7 +105,7 @@ function parseContent(data: Data, errors: Errors): ProductContentInput {
   if (!CATEGORY_ID.test(categoryId) || categoryId.length > 40) errors.categoryId = "Elegí una categoría.";
 
   const theme = str(data, "theme");
-  if (!(theme in themes)) errors.theme = "Elegí una temática.";
+  if (!(theme in themes)) errors.theme = "Elegí una subcategoría.";
 
   const tags = [...new Set(list(data.tags, /[,\n]/).map((tag) => tag.toLowerCase()))];
   if (tags.length > MAX_TAGS || tags.some((tag) => tag.length > 30)) {

@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { shopDesigns } from "@/app/disenos/offer";
+import { DesignTile } from "@/components/designs/design-grid";
 import { JsonLd } from "@/components/json-ld";
 import { PageIntro } from "@/components/page-intro";
 import { ProductCard } from "@/components/product-card";
 import { site } from "@/data/site";
 import { breadcrumbJsonLd, itemListJsonLd } from "@/lib/structured-data";
-import { getShopProducts, getStorefrontCategories } from "@/server/storefront";
+import { getMockupTemplateOverrides, getShopProducts, getStorefrontCategories, getStorefrontDesigns, getStorefrontProducts } from "@/server/storefront";
 
 async function getCategory(id: string) {
   return (await getStorefrontCategories()).find((category) => category.id === id);
@@ -49,7 +51,10 @@ export default async function CategoryPage({ params }: PageProps<"/categorias/[i
   const { id } = await params;
   const category = await getCategory(id);
   if (!category) notFound();
-  const products = (await getShopProducts()).filter((product) => product.category === category.id);
+  const [shop, designs, catalog, overrides] = await Promise.all([getShopProducts(), getStorefrontDesigns(), getStorefrontProducts(), getMockupTemplateOverrides()]);
+  const products = shop.filter((product) => product.category === category.id);
+  const { cards } = shopDesigns(designs.filter((design) => design.categoryId === category.id), catalog);
+  const total = products.length + Object.keys(cards).length;
 
   return (
     <main id="contenido" className="page page--light">
@@ -64,15 +69,20 @@ export default async function CategoryPage({ params }: PageProps<"/categorias/[i
       <PageIntro kicker={category.tagline} title={`${category.label.toUpperCase()}.`} tone="light">
         <p>{category.description}</p>
         <p className="muted">
-          {products.length} {products.length === 1 ? "producto" : "productos"}.{" "}
-          <Link href={`/tienda?categoria=${category.id}`}>Filtrar por tema o tipo en la tienda</Link>
+          {total} {total === 1 ? "producto" : "productos"}.{" "}
+          <Link href={`/tienda?categoria=${category.id}`}>Filtrar por subcategoría o producto en la tienda</Link>
         </p>
       </PageIntro>
-      {products.length > 0 ? (
+      {total > 0 ? (
         <ul className="product-grid">
           {products.map((product) => (
             <li key={product.id}>
               <ProductCard product={product} headingLevel="h2" />
+            </li>
+          ))}
+          {Object.entries(cards).map(([id, card]) => (
+            <li key={id}>
+              <DesignTile card={card} overrides={overrides} />
             </li>
           ))}
         </ul>

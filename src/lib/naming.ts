@@ -20,7 +20,7 @@ export function autoName(label: string, number: number): string {
   return `${label} ${formatNameNumber(number)}`;
 }
 
-/** The value of the "Nueva temática…" option in the design theme selector (theme ids are uuids). */
+/** The value of the "Nueva subcategoría…" option in the design theme selector (theme ids are uuids). */
 export const NEW_GROUP_OPTION = "nueva";
 
 /**

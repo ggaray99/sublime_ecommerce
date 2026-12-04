@@ -12,6 +12,8 @@ export type AdminTheme = {
   /** Designs linked to it, in any status. */
   designCount: number;
   publishedCount: number;
+  /** Individual products linked to it. */
+  productCount: number;
   /** Existing designs numbered with it. */
   numberedCount: number;
   /** The last automatic number handed out; 0 when it never numbered a design. */
@@ -26,12 +28,13 @@ const SELECT_THEMES = `
          (SELECT count(*)::int FROM design_theme_links l WHERE l.theme_id = t.id) AS "designCount",
          (SELECT count(*)::int FROM design_theme_links l JOIN designs d ON d.id = l.design_id
             WHERE l.theme_id = t.id AND d.status = 'published') AS "publishedCount",
+         (SELECT count(*)::int FROM product_theme_links l WHERE l.theme_id = t.id) AS "productCount",
          (SELECT count(*)::int FROM designs d WHERE d.name_theme_id = t.id) AS "numberedCount",
          coalesce((SELECT s.last_number FROM name_sequences s WHERE s.entity = 'design' AND s.group_key = t.id::text), 0) AS "lastNumber"
   FROM design_themes t`;
 
-const notFound = () => new AdminDataError("not_found", "La temática no existe.");
-const duplicate = (label: string) => new AdminDataError("conflict", `Ya existe una temática con el nombre «${label}».`);
+const notFound = () => new AdminDataError("not_found", "La subcategoría no existe.");
+const duplicate = (label: string) => new AdminDataError("conflict", `Ya existe una subcategoría con el nombre «${label}».`);
 
 /** Audit insert for a statement whose CTE `changed` returns the theme `id`. */
 const log = (action: string, first: number) => `
@@ -111,11 +114,14 @@ export function createThemeAdminRepository(sql: QueryFn) {
       );
     },
 
-    /** Only a theme without designs that never numbered one: anything else is history. */
+    /** Only a theme without designs or products that never numbered one: anything else is history. */
     async remove(actor: Admin, id: string): Promise<void> {
       const current = await get(id);
       if (current.designCount) {
-        throw new AdminDataError("conflict", `«${current.label}» tiene diseños asociados (${current.designCount}). Quitales la temática o archivala.`);
+        throw new AdminDataError("conflict", `«${current.label}» tiene diseños asociados (${current.designCount}). Quitales la subcategoría o archivala.`);
+      }
+      if (current.productCount) {
+        throw new AdminDataError("conflict", `«${current.label}» tiene productos asociados (${current.productCount}). Quitales la subcategoría o archivala.`);
       }
       const history = new AdminDataError("conflict", `«${current.label}» ya numeró diseños: se conserva para no repetir números. Podés archivarla.`);
       if (current.lastNumber || current.numberedCount) throw history;
@@ -125,6 +131,7 @@ export function createThemeAdminRepository(sql: QueryFn) {
           `WITH changed AS (
              DELETE FROM design_themes t WHERE t.id = $1
                AND NOT EXISTS (SELECT 1 FROM design_theme_links l WHERE l.theme_id = t.id)
+               AND NOT EXISTS (SELECT 1 FROM product_theme_links l WHERE l.theme_id = t.id)
                AND NOT EXISTS (SELECT 1 FROM name_sequences s WHERE s.entity = 'design' AND s.group_key = t.id::text)
              RETURNING t.id
            )

@@ -53,7 +53,7 @@ async function readForm(form: FormData, creating: boolean) {
   const naming = creating ? {} : { nameMode: undefined, nameTheme: undefined };
   const parsed = parseDesignInput({ ...values, kinds, ...colors, themes, ...naming }, kindColors, themeList);
   const newTheme = values.newTheme?.trim() ? parseThemeLabel(values.newTheme) : null;
-  // "Nueva temática…" in the name theme selector: the typed theme numbers the design.
+  // "Nueva subcategoría…" in the name theme selector: the typed theme numbers the design.
   const newNameTheme = creating && values.nameTheme === NEW_GROUP_OPTION ? parseThemeLabel(values.nameNewTheme ?? "") : null;
   const errors = {
     ...(parsed.ok ? {} : parsed.errors),
@@ -70,7 +70,7 @@ async function readForm(form: FormData, creating: boolean) {
 }
 
 /**
- * Creates the theme typed in "Nueva temática" (or reuses the one with the same
+ * Creates the theme typed in "Nueva subcategoría" (or reuses the one with the same
  * name) and adds it to the design's themes. A design save that fails afterwards
  * leaves the theme in the list, unlinked; the next save reuses it.
  */

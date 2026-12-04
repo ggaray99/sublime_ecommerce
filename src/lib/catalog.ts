@@ -1,5 +1,6 @@
 import { categoryById, type CategoryId } from "../data/categories.ts";
-import type { Product, ThemeId } from "../data/products";
+import type { Product } from "../data/products";
+import { PRODUCT_FILTERS, type ProductFilter } from "./catalog-kinds.ts";
 
 export type ProductType = "estandar" | "personalizado" | "oferta";
 export type SortOption = "destacados" | "nombre-asc" | "nombre-desc" | "precio-asc" | "precio-desc";
@@ -8,7 +9,9 @@ export type CatalogFilters = {
   query: string;
   category: CategoryId | "todas";
   type: ProductType | "todos";
-  theme: ThemeId | "todas";
+  product: ProductFilter | "todos";
+  /** A subcategory slug. */
+  subcategory: string;
   sort: SortOption;
 };
 
@@ -16,7 +19,8 @@ export const defaultFilters: CatalogFilters = {
   query: "",
   category: "todas",
   type: "todos",
-  theme: "todas",
+  product: "todos",
+  subcategory: "todas",
   sort: "destacados",
 };
 
@@ -39,13 +43,13 @@ export const isOnSale = (product: Pick<Product, "price" | "regularPrice">) =>
   product.price !== null && product.regularPrice !== undefined && product.regularPrice > product.price;
 
 /** URL keys used by /tienda. Kept in Spanish so shared links read naturally. */
-const keys = { query: "q", category: "categoria", type: "tipo", theme: "tema", sort: "orden" } as const;
+const keys = { query: "q", category: "categoria", type: "tipo", product: "producto", subcategory: "subcategoria", sort: "orden" } as const;
 
 type ParamReader = { get(name: string): string | null };
 
 export function parseFilters(
   params: ParamReader,
-  valid: { categories: readonly string[]; themes: readonly string[] },
+  valid: { categories: readonly string[]; subcategories: readonly string[] },
 ): CatalogFilters {
   const pick = <T extends string>(value: string | null, allowed: readonly string[], fallback: T): T =>
     value !== null && allowed.includes(value) ? (value as T) : fallback;
@@ -54,7 +58,8 @@ export function parseFilters(
     query: (params.get(keys.query) ?? "").slice(0, 80),
     category: pick(params.get(keys.category), valid.categories, defaultFilters.category),
     type: pick(params.get(keys.type), typeOptions.map((option) => option.value), defaultFilters.type),
-    theme: pick(params.get(keys.theme), valid.themes, defaultFilters.theme),
+    product: pick(params.get(keys.product), PRODUCT_FILTERS.map((option) => option.value), defaultFilters.product),
+    subcategory: pick(params.get(keys.subcategory), valid.subcategories, defaultFilters.subcategory),
     sort: pick(params.get(keys.sort), sortOptions.map((option) => option.value), defaultFilters.sort),
   };
 }
@@ -66,7 +71,8 @@ export function filtersToSearch(filters: CatalogFilters): string {
   if (query) params.set(keys.query, query);
   if (filters.category !== defaultFilters.category) params.set(keys.category, filters.category);
   if (filters.type !== defaultFilters.type) params.set(keys.type, filters.type);
-  if (filters.theme !== defaultFilters.theme) params.set(keys.theme, filters.theme);
+  if (filters.product !== defaultFilters.product) params.set(keys.product, filters.product);
+  if (filters.subcategory !== defaultFilters.subcategory) params.set(keys.subcategory, filters.subcategory);
   if (filters.sort !== defaultFilters.sort) params.set(keys.sort, filters.sort);
   const search = params.toString();
   return search ? `?${search}` : "";
@@ -92,18 +98,23 @@ const searchText = new WeakMap<Product, string>();
 const haystackOf = (product: Product) => {
   let text = searchText.get(product);
   if (text === undefined) {
-    text = normalize(`${product.name} ${product.tags.join(" ")} ${product.code ?? ""}`);
+    text = normalize(`${product.name} ${product.tags.join(" ")} ${(product.subcategories ?? []).map((s) => s.label).join(" ")} ${product.code ?? ""}`);
     searchText.set(product, text);
   }
   return text;
 };
+
+/** A design belongs to "Diseños" and to every product type it can be ordered as. */
+const isProduct = (product: Product, filter: ProductFilter) =>
+  product.design ? filter === "diseno" || product.design.kinds.includes(filter as never) : (product.productType ?? "otro") === filter;
 
 export function filterProducts(products: readonly Product[], filters: CatalogFilters): Product[] {
   const terms = normalize(filters.query).split(/\s+/).filter(Boolean);
 
   const result = products.filter((product) => {
     if (filters.category !== "todas" && product.category !== filters.category) return false;
-    if (filters.theme !== "todas" && product.theme !== filters.theme) return false;
+    if (filters.subcategory !== "todas" && !product.subcategories?.some((s) => s.slug === filters.subcategory)) return false;
+    if (filters.product !== "todos" && !isProduct(product, filters.product)) return false;
     if (filters.type === "estandar" && product.requiresQuote) return false;
     if (filters.type === "personalizado" && !product.requiresQuote) return false;
     if (filters.type === "oferta" && !isOnSale(product)) return false;
@@ -160,4 +171,5 @@ export const forClient = (product: Product, options: { tags?: boolean } = {}): P
   details: [],
   images: product.images.slice(0, 1),
   tags: options.tags ? product.tags : [],
+  ...(options.tags || !product.subcategories ? {} : { subcategories: [] }),
 });

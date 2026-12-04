@@ -9,7 +9,7 @@ import { adminAvailable, getCurrentAdmin, getThemeAdminRepository } from "@/serv
 import { moveThemeAction } from "./actions";
 
 export const metadata: Metadata = {
-  title: "Temáticas · Administración",
+  title: "Subcategorías · Administración",
   robots: { index: false, follow: false },
 };
 
@@ -23,12 +23,12 @@ async function ThemeList() {
 
   return (
     <Stack gap={4}>
-      <PageHeader title="Temáticas" subtitle="Agrupan los diseños, numeran sus nombres automáticos y filtran el catálogo. El orden de esta lista es el de la tienda." />
+      <PageHeader title="Subcategorías" subtitle="Agrupan los diseños, numeran sus nombres automáticos y filtran el catálogo. El orden de esta lista es el de la tienda." />
 
       <Card padding="none">
         {themes.length ? (
           <DataTable
-            caption="Temáticas"
+            caption="Subcategorías"
             captionHidden
             rows={themes}
             rowKey={(theme) => theme.id}
@@ -72,11 +72,11 @@ async function ThemeList() {
             ]}
           />
         ) : (
-          <EmptyState heading="Todavía no hay temáticas">Creá la primera con el formulario de abajo.</EmptyState>
+          <EmptyState heading="Todavía no hay subcategorías">Creá la primera con el formulario de abajo.</EmptyState>
         )}
       </Card>
 
-      <Card title="Nueva temática">
+      <Card title="Nueva subcategoría">
         <ThemeNameForm />
       </Card>
     </Stack>
@@ -85,7 +85,7 @@ async function ThemeList() {
 
 export default function ThemesPage() {
   return (
-    <Suspense fallback={<p className="muted">Cargando temáticas…</p>}>
+    <Suspense fallback={<p className="muted">Cargando subcategorías…</p>}>
       <ThemeList />
     </Suspense>
   );

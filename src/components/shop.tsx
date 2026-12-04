@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Category } from "@/data/categories";
 import type { Product } from "@/data/products";
-import { themes } from "@/data/themes";
+import { PRODUCT_FILTERS } from "@/lib/catalog-kinds";
+import type { TemplateOverrides } from "@/lib/designs/mockups";
 import {
   defaultFilters,
   filterProducts,
@@ -15,12 +16,30 @@ import {
   typeOptions,
   type CatalogFilters,
 } from "@/lib/catalog";
+import { DesignTile, type DesignCard } from "./designs/design-grid";
 import { ProductCard } from "./product-card";
 
+type ShopProps = {
+  products: Product[];
+  categories: Category[];
+  /** The card of every item that is a design, by item id. */
+  designs?: Record<string, DesignCard>;
+  overrides?: TemplateOverrides;
+};
+
+/** Subcategories present in the items, by name. */
+const subcategoriesOf = (products: readonly Product[]) =>
+  [...new Map(products.flatMap((product) => product.subcategories ?? []).map((s) => [s.slug, s])).values()].sort((a, b) =>
+    a.label.localeCompare(b.label, "es"),
+  );
 
 /** `products` and `categories` come from the server (database where connected). */
-export function Shop({ products, categories }: { products: Product[]; categories: Category[] }) {
-  const valid = useMemo(() => ({ categories: categories.map((category) => category.id), themes: Object.keys(themes) }), [categories]);
+export function Shop({ products, categories, designs = {}, overrides = {} }: ShopProps) {
+  const subcategories = useMemo(() => subcategoriesOf(products), [products]);
+  const valid = useMemo(
+    () => ({ categories: categories.map((category) => category.id), subcategories: subcategories.map((s) => s.slug) }),
+    [categories, subcategories],
+  );
   const searchParams = useSearchParams();
   const filters = useMemo(() => parseFilters(searchParams, valid), [searchParams, valid]);
   const id = useId();
@@ -69,12 +88,18 @@ export function Shop({ products, categories }: { products: Product[]; categories
     timer.current = setTimeout(() => writeUrl({ query: value }), 300);
   };
 
+  // Only the subcategories of the chosen category.
+  const offered = useMemo(
+    () => (filters.category === "todas" ? subcategories : subcategoriesOf(products.filter((p) => p.category === filters.category))),
+    [filters.category, products, subcategories],
+  );
+
   const active = filtersToSearch({ ...view, sort: defaultFilters.sort }) !== "";
 
   return (
     <div className="shop">
       <div className="category-chips" role="group" aria-label="Filtrar por categoría">
-        <button type="button" aria-pressed={filters.category === "todas"} onClick={() => update({ category: "todas" })}>
+        <button type="button" aria-pressed={filters.category === "todas"} onClick={() => update({ category: "todas", subcategory: "todas" })}>
           Todo
         </button>
         {categories.map((category) => (
@@ -82,7 +107,7 @@ export function Shop({ products, categories }: { products: Product[]; categories
             type="button"
             key={category.id}
             aria-pressed={filters.category === category.id}
-            onClick={() => update({ category: category.id })}
+            onClick={() => update({ category: category.id, subcategory: "todas" })}
           >
             {category.label}
           </button>
@@ -106,7 +131,7 @@ export function Shop({ products, categories }: { products: Product[]; categories
           <select
             id={`${id}-category`}
             value={filters.category}
-            onChange={(event) => update({ category: event.target.value as CatalogFilters["category"] })}
+            onChange={(event) => update({ category: event.target.value as CatalogFilters["category"], subcategory: "todas" })}
           >
             <option value="todas">Todas</option>
             {categories.map((category) => (
@@ -116,15 +141,28 @@ export function Shop({ products, categories }: { products: Product[]; categories
             ))}
           </select>
         </div>
+        {offered.length > 0 && (
+          <div className="field">
+            <label htmlFor={`${id}-subcategory`}>Subcategoría</label>
+            <select id={`${id}-subcategory`} value={filters.subcategory} onChange={(event) => update({ subcategory: event.target.value })}>
+              <option value="todas">Todas</option>
+              {offered.map((subcategory) => (
+                <option key={subcategory.slug} value={subcategory.slug}>
+                  {subcategory.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <div className="field">
-          <label htmlFor={`${id}-type`}>Tipo de producto</label>
+          <label htmlFor={`${id}-product`}>Producto</label>
           <select
-            id={`${id}-type`}
-            value={filters.type}
-            onChange={(event) => update({ type: event.target.value as CatalogFilters["type"] })}
+            id={`${id}-product`}
+            value={filters.product}
+            onChange={(event) => update({ product: event.target.value as CatalogFilters["product"] })}
           >
             <option value="todos">Todos</option>
-            {typeOptions.map((option) => (
+            {PRODUCT_FILTERS.map((option) => (
               <option key={option.value} value={option.value}>
                 {option.label}
               </option>
@@ -132,16 +170,16 @@ export function Shop({ products, categories }: { products: Product[]; categories
           </select>
         </div>
         <div className="field">
-          <label htmlFor={`${id}-theme`}>Temática</label>
+          <label htmlFor={`${id}-type`}>Forma de compra</label>
           <select
-            id={`${id}-theme`}
-            value={filters.theme}
-            onChange={(event) => update({ theme: event.target.value as CatalogFilters["theme"] })}
+            id={`${id}-type`}
+            value={filters.type}
+            onChange={(event) => update({ type: event.target.value as CatalogFilters["type"] })}
           >
-            <option value="todas">Todas</option>
-            {Object.entries(themes).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
+            <option value="todos">Todas</option>
+            {typeOptions.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
               </option>
             ))}
           </select>
@@ -177,7 +215,11 @@ export function Shop({ products, categories }: { products: Product[]; categories
         <ul className="product-grid">
           {results.map((product, index) => (
             <li key={product.id}>
-              <ProductCard product={product} headingLevel="h2" preload={index < 2} />
+              {designs[product.id] ? (
+                <DesignTile card={designs[product.id]} overrides={overrides} preload={index < 2} />
+              ) : (
+                <ProductCard product={product} headingLevel="h2" preload={index < 2} />
+              )}
             </li>
           ))}
         </ul>

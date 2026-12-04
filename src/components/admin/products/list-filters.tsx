@@ -2,7 +2,6 @@ import Link from "next/link";
 import { AutoSubmitForm } from "@/components/admin/auto-submit-form";
 import { Button, Input, LinkTabs, Select, type SelectOption } from "@/components/admin/ui";
 import { SearchIcon } from "@/components/admin/ui/icons";
-import { themes } from "@/data/products";
 import { hasActiveFilters, productSearchToQuery, type ProductSearch } from "@/server/admin/product-search";
 import type { ProductFacets } from "@/server/admin/repository";
 import { PRODUCT_STATUSES } from "@/server/admin/validation";
@@ -79,14 +78,6 @@ export function ProductFilters({
         defaultValue={search.categoryId ?? ""}
         placeholder="Todas"
         options={categories.map((category) => ({ value: category.value, label: withCount(category.label, facets.categories[category.value] ?? 0) }))}
-      />
-      <Select
-        className={styles.filter}
-        name="tematica"
-        label="Temática"
-        defaultValue={search.theme ?? ""}
-        placeholder="Todas"
-        options={Object.entries(themes).map(([value, label]) => ({ value, label: withCount(label, facets.themes[value] ?? 0) }))}
       />
       <Select
         className={styles.filter}

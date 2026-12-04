@@ -1,3 +1,4 @@
+import type { ProductKind } from "../lib/catalog-kinds";
 import type { ThemeId } from "./themes.ts";
 
 export { themes, type ThemeId } from "./themes.ts";
@@ -40,6 +41,12 @@ export type Product = {
   optionNames?: string[];
   /** Active variants (database catalog only). `price` and `stock` refer to each one. */
   variants?: ProductVariant[];
+  /** What it is, for the store's product filter (database catalog only). */
+  productType?: ProductKind;
+  /** Subcategories shared with designs. */
+  subcategories?: { slug: string; label: string }[];
+  /** Set on the shop items that are designs: the product types they can be ordered as. */
+  design?: { kinds: ProductKind[] };
 };
 
 export type ProductVariant = {

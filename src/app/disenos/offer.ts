@@ -1,4 +1,7 @@
+import type { DesignCard } from "@/components/designs/design-grid";
 import type { Product } from "@/data/products";
+import { garmentColors } from "@/lib/designs/mockups";
+import { designItem } from "@/lib/designs/shop-items";
 import type { MockupKind } from "@/lib/designs/kinds";
 import { colorEnabled, type StorefrontDesign } from "@/server/designs/repository";
 
@@ -27,4 +30,35 @@ export function designOffer(design: StorefrontDesign, products: Product[]): { ba
   });
   const prices = bases.map(({ product }) => lowestPrice(product)).filter((price): price is number => price !== null);
   return { bases, from: prices.length ? Math.min(...prices) : null };
+}
+
+/** The published designs that can be bought now, as catalog cards. */
+export function designCards(designs: StorefrontDesign[], products: Product[]): DesignCard[] {
+  return designs.flatMap((design) => {
+    const { bases, from } = designOffer(design, products);
+    if (!bases.length) return [];
+    return [
+      {
+        id: design.id,
+        slug: design.slug,
+        name: design.name,
+        categoryLabel: design.categoryLabel,
+        imageUrl: design.imageUrl,
+        width: design.width,
+        height: design.height,
+        from,
+        // designOffer keeps only the variants in colors enabled for the design.
+        bases: bases.map(({ kind, product }) => ({ kind, colors: garmentColors(product.variants ?? []) })),
+        themes: design.themes,
+      },
+    ];
+  });
+}
+
+/** The designs as shop items, with the card of each by item id. */
+export function shopDesigns(designs: StorefrontDesign[], products: Product[]): { items: Product[]; cards: Record<string, DesignCard> } {
+  const byId = new Map(designs.map((design) => [design.id, design]));
+  const cards = designCards(designs, products);
+  const items = cards.map((card) => designItem(byId.get(card.id)!, { kinds: card.bases.map((base) => base.kind), from: card.from }));
+  return { items, cards: Object.fromEntries(cards.map((card, index) => [items[index].id, card])) };
 }

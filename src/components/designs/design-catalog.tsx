@@ -59,7 +59,7 @@ export function DesignCatalog({ cards, overrides }: { cards: DesignCard[]; overr
         )}
         {options.themes.length > 0 && (
           <div className="field">
-            <label htmlFor={`${id}-theme`}>Temática</label>
+            <label htmlFor={`${id}-theme`}>Subcategoría</label>
             <select id={`${id}-theme`} value={filters.theme} onChange={(event) => update({ theme: event.target.value })}>
               <option value="todas">Todas</option>
               {options.themes.map((theme) => (
@@ -88,7 +88,7 @@ export function DesignCatalog({ cards, overrides }: { cards: DesignCard[]; overr
       ) : (
         <div className="empty-state">
           <h2>No hay diseños con esos filtros.</h2>
-          <p>Probá con otro producto, color o temática.</p>
+          <p>Probá con otro producto, color o subcategoría.</p>
           <div className="actions">
             <button type="button" className="btn btn--acid" onClick={() => update(defaultDesignFilters)}>
               Ver todos los diseños

@@ -28,6 +28,8 @@ type StorefrontRow = {
   sale_starts_at: string | null;
   sale_ends_at: string | null;
   images: ProductImage[] | null;
+  product_type: Product["productType"];
+  subcategories: Product["subcategories"] | null;
 };
 
 /** Published products in visible categories, with their active variants. */
@@ -35,7 +37,9 @@ const SELECT_PUBLISHED = `
   SELECT p.legacy_id, p.slug, p.name, p.description, p.category_id, c.label AS category_label,
          c.image_url AS category_image, p.theme, p.tags, p.featured, p.details,
          p.catalog_code, p.requires_quote, p.option_names, vs.variants,
-         p.sale_percent, p.sale_price_minor, p.sale_starts_at, p.sale_ends_at,
+         p.sale_percent, p.sale_price_minor, p.sale_starts_at, p.sale_ends_at, p.product_type,
+         (SELECT json_agg(json_build_object('slug', t.slug, 'label', t.label) ORDER BY t.sort_order, t.label)
+          FROM product_theme_links l JOIN design_themes t ON t.id = l.theme_id AND t.active WHERE l.product_id = p.id) AS subcategories,
          (SELECT json_agg(json_build_object('src', im.url, 'alt', im.alt) ORDER BY im.sort_order)
           FROM product_images im WHERE im.product_id = p.id) AS images
   FROM products p
@@ -87,6 +91,8 @@ export function toStorefrontProduct(row: StorefrontRow, now = new Date()): Produ
       : {}),
     images,
     tags: row.tags,
+    ...(row.product_type && row.product_type !== "otro" ? { productType: row.product_type } : {}),
+    ...(row.subcategories?.length ? { subcategories: row.subcategories } : {}),
     featured: row.featured,
     isDemo: true,
     availableForDirectPurchase: !row.requires_quote && priceMinor !== null,

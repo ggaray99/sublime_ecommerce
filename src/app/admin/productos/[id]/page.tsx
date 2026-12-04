@@ -12,12 +12,12 @@ import { STATUS_BADGE } from "@/components/admin/products/product-page-helpers";
 import { ProductPublicationCard } from "@/components/admin/products/product-publication-card";
 import { StockForm } from "@/components/admin/products/stock-form";
 import styles from "@/components/admin/products/product-page.module.css";
-import { AdminUnavailable, AuditList, loadCategoryOptions, priceInput, productFormValues, themeOptions } from "@/components/admin/shared";
+import { AdminUnavailable, AuditList, loadCategoryOptions, priceInput, productFormValues } from "@/components/admin/shared";
 import { Badge, Breadcrumbs, Button, Card, PageHeader, Skeleton, SkeletonBlock, SkeletonText, Stack } from "@/components/admin/ui";
 import { VariantsManager } from "@/components/admin/variants-manager";
 import { toArgentinaInput } from "@/server/admin/product-extras";
 import { AdminDataError } from "@/server/admin/repository";
-import { adminAvailable, getAdminRepository, getCurrentAdmin, getImageRepository, getProductExtrasRepository, getVariantRepository } from "@/server/admin/session";
+import { adminAvailable, getAdminRepository, getCurrentAdmin, getDesignRepository, getImageRepository, getProductExtrasRepository, getProductMetaRepository, getVariantRepository } from "@/server/admin/session";
 import { optionsLabel } from "@/server/admin/variants";
 import { autoName } from "@/lib/naming";
 import { getSql } from "@/server/db/client";
@@ -44,6 +44,7 @@ async function ProductAdmin({ params, searchParams }: Pick<Props, "params" | "se
     if (error instanceof AdminDataError) notFound();
     throw error;
   });
+  const [meta, allThemes] = await Promise.all([getProductMetaRepository().get(product.id), getDesignRepository().listThemes()]);
   const [movements, audit, query, categoryOptions, images, variants, extras] = await Promise.all([
     listInventoryMovements(getSql(), { productId: id, pageSize: 10 }),
     repo.listAudit({ entityId: id, limit: 20 }),
@@ -122,7 +123,7 @@ async function ProductAdmin({ params, searchParams }: Pick<Props, "params" | "se
 
       <ProductNotices notices={notices} />
 
-      <ProductDataForm productId={product.id} status={product.status} initial={productFormValues(product)} naming={naming}>
+      <ProductDataForm productId={product.id} status={product.status} initial={{ ...productFormValues(product), productType: meta.productType, themeIds: meta.themeIds.join(",") }} naming={naming}>
         <div className={styles.layout}>
           <div className={styles.main}>
             <ProductDataCard requiresQuote={product.requiresQuote} hasOptions={hasOptions} categoryLabels={categoryLabels} />
@@ -194,7 +195,7 @@ async function ProductAdmin({ params, searchParams }: Pick<Props, "params" | "se
 
           <div className={styles.side}>
             <ProductPublicationCard productId={product.id} status={product.status} />
-            <ProductOrganizationCard categories={categoryOptions} themes={themeOptions} />
+            <ProductOrganizationCard categories={categoryOptions} subcategories={allThemes.filter((theme) => theme.active || meta.themeIds.includes(theme.id))} />
             <Card section id="historial" title="Historial">
               <AuditList entries={audit} />
             </Card>

@@ -7,7 +7,7 @@ import { JsonLd } from "@/components/json-ld";
 import { ProductCard } from "@/components/product-card";
 import { ProductCommercialInfo } from "@/components/product-commercial-info";
 import { ProductGallery } from "@/components/product-gallery";
-import { themes, type Product } from "@/data/products";
+import type { Product } from "@/data/products";
 import { categoryLabelOf, hasPriceRange, isOutOfStock, relatedProducts } from "@/lib/catalog";
 import { priceLabel } from "@/lib/format";
 import { breadcrumbJsonLd, productJsonLd } from "@/lib/structured-data";
@@ -93,7 +93,7 @@ export default async function ProductPage({ params }: PageProps<"/producto/[slug
 
         <div className="product-detail__info">
           <p className="kicker">
-            {categoryLabel} · {themes[product.theme]}
+            {[categoryLabel, ...(product.subcategories ?? []).map((s) => s.label)].join(" · ")}
           </p>
           <h1>{product.name}</h1>
           {withVariants ? (

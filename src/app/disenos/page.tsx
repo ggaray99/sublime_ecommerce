@@ -2,11 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { DesignCatalog } from "@/components/designs/design-catalog";
-import { DesignGrid, type DesignCard } from "@/components/designs/design-grid";
+import { DesignGrid } from "@/components/designs/design-grid";
 import { PageIntro } from "@/components/page-intro";
-import { garmentColors } from "@/lib/designs/mockups";
 import { getMockupTemplateOverrides, getStorefrontDesigns, getStorefrontProducts } from "@/server/storefront";
-import { designOffer } from "./offer";
+import { designCards } from "./offer";
 
 export const metadata: Metadata = {
   title: "Diseños",
@@ -16,25 +15,7 @@ export const metadata: Metadata = {
 
 export default async function DesignsPage() {
   const [designs, products, overrides] = await Promise.all([getStorefrontDesigns(), getStorefrontProducts(), getMockupTemplateOverrides()]);
-  const cards: DesignCard[] = designs.flatMap((design) => {
-    const { bases, from } = designOffer(design, products);
-    if (!bases.length) return [];
-    return [
-      {
-        id: design.id,
-        slug: design.slug,
-        name: design.name,
-        categoryLabel: design.categoryLabel,
-        imageUrl: design.imageUrl,
-        width: design.width,
-        height: design.height,
-        from,
-        // designOffer keeps only the variants in colors enabled for the design.
-        bases: bases.map(({ kind, product }) => ({ kind, colors: garmentColors(product.variants ?? []) })),
-        themes: design.themes,
-      },
-    ];
-  });
+  const cards = designCards(designs, products);
 
   return (
     <main id="contenido" className="page page--light">

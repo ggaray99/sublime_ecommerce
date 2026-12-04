@@ -27,12 +27,21 @@ type Props = { cards: DesignCard[]; overrides: TemplateOverrides; filters?: Desi
 export function DesignGrid({ cards, overrides, filters = defaultDesignFilters }: Props) {
   return (
     <ul className="product-grid design-grid">
-      {cards.map((card, index) => {
-        const base = matchingBase(card, filters) ?? card.bases[0];
-        const color = base.colors.find(({ key }) => key === filters.color) ?? base.colors[0] ?? null;
-        const href = `/disenos/${card.slug}`;
-        return (
-          <li key={card.id}>
+      {cards.map((card, index) => (
+        <li key={card.id}>
+          <DesignTile card={card} overrides={overrides} filters={filters} preload={index < 4} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** One design card; also used by the shop and category grids. */
+export function DesignTile({ card, overrides, filters = defaultDesignFilters, preload = false }: Omit<Props, "cards"> & { card: DesignCard; preload?: boolean }) {
+  const base = matchingBase(card, filters) ?? card.bases[0];
+  const color = base.colors.find(({ key }) => key === filters.color) ?? base.colors[0] ?? null;
+  const href = `/disenos/${card.slug}`;
+  return (
             <article className="product-card design-card">
               <Link href={href} className="product-card__media design-card__media" tabIndex={-1} aria-hidden="true">
                 <MockupStage
@@ -45,7 +54,7 @@ export function DesignGrid({ cards, overrides, filters = defaultDesignFilters }:
                   height={card.height}
                   alt=""
                   sizes="(max-width: 359px) 100vw, (max-width: 639px) 50vw, (max-width: 1199px) 33vw, 25vw"
-                  preload={index < 4}
+                  preload={preload}
                   overrides={overrides}
                 />
               </Link>
@@ -58,9 +67,5 @@ export function DesignGrid({ cards, overrides, filters = defaultDesignFilters }:
                 <p className="product-card__price">{card.from === null ? "A presupuestar" : `Desde ${formatPrice(card.from)}`}</p>
               </div>
             </article>
-          </li>
-        );
-      })}
-    </ul>
   );
 }

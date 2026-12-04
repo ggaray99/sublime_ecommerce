@@ -149,8 +149,8 @@ function asAdminError(error: unknown): never {
   throw error;
 }
 
-const THEME_NOT_FOUND = "La temática no existe.";
-const archivedTheme = (label: string) => `La temática «${label}» está archivada: reactivala en Temáticas para usarla.`;
+const THEME_NOT_FOUND = "La subcategoría no existe.";
+const archivedTheme = (label: string) => `La subcategoría «${label}» está archivada: reactivala en Subcategorías para usarla.`;
 
 /** The theme ids of an input; callers from before themes send none. A malformed id is an unknown theme. */
 function themeIdsOf(input: DesignInput): string[] {

@@ -13,7 +13,7 @@ export function ThemeNameForm({ themeId, label = "" }: { themeId?: string; label
       {themeId && <input type="hidden" name="themeId" value={themeId} />}
       <Field
         name="label"
-        label={themeId ? "Nombre" : "Nombre de la nueva temática"}
+        label={themeId ? "Nombre" : "Nombre de la nueva subcategoría"}
         state={state}
         // A created theme leaves the field empty; an error keeps what was typed.
         defaultValue={state.values && !state.ok ? state.values.label : label}
@@ -21,7 +21,7 @@ export function ThemeNameForm({ themeId, label = "" }: { themeId?: string; label
       />
       <div>
         <Button type="submit" variant="primary" loading={pending}>
-          {themeId ? "Guardar nombre" : "Crear temática"}
+          {themeId ? "Guardar nombre" : "Crear subcategoría"}
         </Button>
       </div>
     </form>
@@ -43,11 +43,11 @@ export function ThemeActiveForm({ themeId, label, active }: { themeId: string; l
           variant="secondary"
           size="md"
         >
-          Archivar temática
+          Archivar subcategoría
         </ConfirmSubmitButton>
       ) : (
         <Button type="submit" variant="secondary" loading={pending}>
-          Reactivar temática
+          Reactivar subcategoría
         </Button>
       )}
     </form>
@@ -61,7 +61,7 @@ export function DeleteThemeForm({ themeId, label }: { themeId: string; label: st
       <Status state={state} />
       <input type="hidden" name="themeId" value={themeId} />
       <ConfirmSubmitButton title={`¿Eliminar «${label}»?`} description="No se puede deshacer." confirmLabel="Eliminar" variant="critical" size="md">
-        Eliminar temática
+        Eliminar subcategoría
       </ConfirmSubmitButton>
     </form>
   );

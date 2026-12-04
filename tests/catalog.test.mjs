@@ -3,10 +3,10 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { categories } from "../src/data/categories.ts";
-import { products, themes } from "../src/data/products.ts";
+import { products } from "../src/data/products.ts";
 import { defaultFilters, filterProducts, filtersToSearch, normalize, parseFilters, relatedProducts } from "../src/lib/catalog.ts";
 
-const valid = { categories: categories.map((category) => category.id), themes: Object.keys(themes) };
+const valid = { categories: categories.map((category) => category.id), subcategories: ["futbol", "anime"] };
 const publicDir = join(import.meta.dirname, "..", "public");
 
 describe("catalog data", () => {
@@ -60,8 +60,11 @@ describe("filters", () => {
     assert.ok(result.every((product) => normalize(`${product.name} ${product.tags.join(" ")}`).includes("futbol")));
   });
 
-  it("filters by category, type and theme together", () => {
-    const result = filterProducts(products, { ...defaultFilters, category: "packs", type: "estandar", theme: "futbol" });
+  it("filters by category, purchase type and subcategory together", () => {
+    const result = filterProducts(
+      products.map((p) => ({ ...p, subcategories: [{ slug: p.theme, label: p.theme }] })),
+      { ...defaultFilters, category: "packs", type: "estandar", subcategory: "futbol" },
+    );
     assert.deepEqual(
       result.map((product) => product.slug),
       ["pack-tribuna"],
@@ -95,9 +98,9 @@ describe("filters", () => {
   });
 
   it("round-trips filters through the URL and ignores invalid values", () => {
-    const filters = { query: "anime", category: "stickers", type: "estandar", theme: "anime", sort: "precio-asc" };
+    const filters = { query: "anime", category: "stickers", type: "estandar", product: "sticker", subcategory: "anime", sort: "precio-asc" };
     const search = filtersToSearch(filters);
-    assert.equal(search, "?q=anime&categoria=stickers&tipo=estandar&tema=anime&orden=precio-asc");
+    assert.equal(search, "?q=anime&categoria=stickers&tipo=estandar&producto=sticker&subcategoria=anime&orden=precio-asc");
     assert.deepEqual(parseFilters(new URLSearchParams(search), valid), filters);
     assert.deepEqual(parseFilters(new URLSearchParams("?categoria=hackeo&orden=x"), valid), defaultFilters);
     assert.equal(filtersToSearch(defaultFilters), "");

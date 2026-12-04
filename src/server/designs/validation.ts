@@ -15,7 +15,7 @@ export type DesignInput = {
    * kind without an entry is offered on every color of its base product.
    */
   colors: Partial<Record<MockupKind, string[]>>;
-  /** The design's themes (temáticas), as design_themes ids in the order of the theme list. */
+  /** The design's themes (subcategorías), as design_themes ids in the order of the theme list. */
   themeIds: string[];
   /**
    * Only when creating from the admin form: the theme that numbers the design
@@ -66,9 +66,9 @@ export function parseDesignInput(data: Data, kindColors: KindColors = {}, themes
   // A theme typed in the form is created on save (see the create action), so it has no id yet.
   const nameThemeId = nameTheme && nameTheme !== NEW_GROUP_OPTION ? nameTheme : null;
   if (nameMode) {
-    if (!nameTheme) errors.nameThemeId = "Elegí la temática que numera el diseño.";
+    if (!nameTheme) errors.nameThemeId = "Elegí la subcategoría que numera el diseño.";
     else if (nameThemeId && (!THEME_ID.test(nameThemeId) || (themes && !themes.some((theme) => theme.id === nameThemeId)))) {
-      errors.nameThemeId = "Elegí una temática de la lista.";
+      errors.nameThemeId = "Elegí una subcategoría de la lista.";
     }
   }
 
@@ -117,7 +117,7 @@ export function parseDesignInput(data: Data, kindColors: KindColors = {}, themes
 
   const pickedThemes = [...values(data.themes), ...values(data.themeIds)];
   if (pickedThemes.some((id) => !THEME_ID.test(id) || (themes && !themes.some((theme) => theme.id === id)))) {
-    errors.themeIds = "Elegí temáticas de la lista.";
+    errors.themeIds = "Elegí subcategorías de la lista.";
   }
   // Theme list order (or first-posted order without a list), no duplicates.
   const themeIds = themes ? themes.map((theme) => theme.id).filter((id) => pickedThemes.includes(id)) : [...new Set(pickedThemes)];

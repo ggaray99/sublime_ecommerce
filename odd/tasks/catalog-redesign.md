@@ -18,8 +18,8 @@ Status: specified, not started. Open question: where a design's price comes from
 - T1 (S6) larger input images. Route: inline. Status: implemented (RED then GREEN, tests/large-images.test.mjs); full checks running. Risk: item 2 (raised pixel limit on a public upload); independent verifier pending before production.
 - T2 (S5) front and back on Custom Lab T-shirts. Route: inline. Status: implemented (tests/lab-tshirt.test.mjs 12/12 with T1); full checks running; not yet seen in a browser.
 - T3 (S1, S4) designs sell on supports configured once (price, sizes, colors), no base product. Route: inline. Status: done (tests/supports.test.mjs; npm test 1106/1106, lint, build); not yet seen in a browser. Risk: item 6 (admin form not covered by tests).
-- T4 (S2) shared categories and subcategories for products and designs. Route: inline. Status: pending.
-- T5 (S3) store filters by category, subcategory and product type. Route: inline. Status: pending.
+- T4 (S2) shared categories and subcategories for products and designs. Route: inline. Status: done (migration 0037, tests/catalog-redesign.test.mjs; npm test 1115/1115, lint, build); not seen in a browser. Risk: item 1 (migration) and item 3 (store filter URLs: ?tema= replaced by ?subcategoria=).
+- T5 (S3) store filters by category, subcategory and product type. Route: inline. Status: done with T4; designs also match the product types of their supports (musculosa counts as remera); not seen in a browser.
 
 ## Log
 
@@ -62,3 +62,5 @@ L4 (2026-12-04): T1 measured locally. Streaming re-encode and preview peak about
 L2 (2026-12-04): exploration. Today a support sells through a base product (`mockup_bases`) that holds price, sizes, colors (variant options) and stock; order lines, quote and payments depend on those variants. Removing the owner's base-product step needs a decision on where price, sizes and colors are configured. Proposal: configure them once per support in the supports screen, kept internally as a hidden product so orders and payments do not change. Assumption to confirm: subcategories are global labels (the current design themes), many per item, not owned by one category.
 
 L5 (2026-12-04): T1+T2 committed (db8a311), T3 committed (5ae2179); both local, not pushed. Next: T4 and T5. Open question for T5: whether the "Remeras" product filter lists only individual T-shirts or also designs offered on a T-shirt. Assumption for T5: "tazas" is also a product type (the owner's example "taza sol"). Existing fixed product themes are not copied into subcategories (every product defaults to "grafico"). Pending before production: independent verifier (T1 limits, T4 migration), browser check on QA, server memory with a large file.
+
+L6 (2026-12-04, verbatim): "si, aparecen las dos cosas, y subilo a QA"; later "segui con las categorías, subcategorías y los filtros de la tienda". T4+T5 implemented: product type and subcategory links in migration 0037; products.theme kept and no longer shown; "Temática" renamed to "Subcategoría" in the interface (routes /admin/tematicas and the designs URL parameter unchanged); API and CSV contracts unchanged.

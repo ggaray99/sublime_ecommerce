@@ -4,9 +4,9 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { NewProductForm } from "@/components/admin/products/product-form";
 import styles from "@/components/admin/products/product-page.module.css";
-import { AdminUnavailable, loadCategoryOptions, themeOptions } from "@/components/admin/shared";
+import { AdminUnavailable, loadCategoryOptions } from "@/components/admin/shared";
 import { Breadcrumbs, PageHeader, Skeleton, SkeletonBlock, SkeletonText, Stack } from "@/components/admin/ui";
-import { adminAvailable, getCurrentAdmin, getNamingRepository } from "@/server/admin/session";
+import { adminAvailable, getCurrentAdmin, getDesignRepository, getNamingRepository } from "@/server/admin/session";
 import { hasMediaStorage } from "@/server/media/public-files";
 
 export const metadata: Metadata = {
@@ -19,7 +19,7 @@ async function NewProduct() {
   await connection();
   if (!adminAvailable()) return <AdminUnavailable />;
   if (!(await getCurrentAdmin())) notFound();
-  const [categoryOptions, next] = await Promise.all([loadCategoryOptions(), getNamingRepository().nextNumbers("product")]);
+  const [categoryOptions, next, subcategories] = await Promise.all([loadCategoryOptions(), getNamingRepository().nextNumbers("product"), getDesignRepository().listThemes()]);
   // The name preview of each category (odd/tasks/auto-naming.md); the number is taken on save.
   const nextNames = Object.fromEntries(Object.entries(next).map(([categoryId, group]) => [categoryId, group.name]));
 
@@ -38,7 +38,10 @@ async function NewProduct() {
           description: "",
           // Chosen first, in the name field: it numbers the name.
           categoryId: "",
-          theme: themeOptions[0].value,
+          theme: "grafico",
+          productType: "otro",
+          themeIds: "",
+          newTheme: "",
           tags: "",
           details: "",
           featured: false,
@@ -47,7 +50,7 @@ async function NewProduct() {
           status: "draft",
         }}
         categories={categoryOptions}
-        themes={themeOptions}
+        subcategories={subcategories.filter((theme) => theme.active)}
         uploadsEnabled={hasMediaStorage()}
         nextNames={nextNames}
       />
