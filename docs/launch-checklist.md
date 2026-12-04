@@ -2,7 +2,7 @@
 
 Para repasar antes de abrir la tienda. Actualizado el 2026-12-03.
 
-**Estado al 2026-12-03: producción corre el código nuevo (`b4022b7`) y la tienda está cerrada.** Se cierra y se abre con el botón de Admin → Ajustes, que tiene prioridad sobre `SUBLIME_MAINTENANCE`. Para reabrir hay que tener cargados, como mínimo, los medios de pago, el contacto y el punto de retiro o las reglas de envío.
+**Estado al 2026-12-03: producción corre el código nuevo (`08357c2`) y la tienda está cerrada.** Se cierra y se abre con el botón de Admin → Ajustes, que tiene prioridad sobre `SUBLIME_MAINTENANCE`. Para reabrir hay que tener cargados, como mínimo, los medios de pago, el contacto y el punto de retiro o las reglas de envío.
 
 Desplegar no cambia el mantenimiento, la indexación ni el envío de emails.
 
@@ -24,7 +24,7 @@ Desplegar no cambia el mantenimiento, la indexación ni el envío de emails.
 
 ## 3. Credenciales pendientes
 
-- [ ] `production.env`: API key de Resend **distinta** de la de staging, `EMAIL_PROVIDER=resend`, `EMAIL_FROM`, `EMAIL_REPLY_TO`, `SUBLIME_EMAIL_IN_PRODUCTION=enabled`.
+- [x] `production.env`: API key de Resend propia, `EMAIL_PROVIDER=resend`, `EMAIL_FROM`, `EMAIL_REPLY_TO`, `SUBLIME_EMAIL_IN_PRODUCTION=enabled` (2026-12-03). **Los emails de producción ya salen de verdad.**
 - [ ] Mercado Pago con la cuenta del negocio, conectado desde Integraciones en producción.
 - [ ] Cuentas de clientes habilitadas en producción (registro, verificación y recuperación).
 
