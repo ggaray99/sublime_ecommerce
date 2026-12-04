@@ -17,7 +17,7 @@ import { getMarketingRepository } from "@/server/marketing/session";
 import { orderNumber, orderTotalMinor } from "@/server/orders/repository";
 import { getOrderRepository, ordersAvailable } from "@/server/orders/session";
 import { requestStatusLabel } from "@/components/requests/request-view";
-import { requestNumber } from "@/server/custom-requests/repository";
+import { requestNumber, requestStage } from "@/server/custom-requests/repository";
 import { customRequestsAvailable, getCustomRequestRepository } from "@/server/custom-requests/session";
 import { accountsAvailable, getCurrentCustomer, getCustomerRepository } from "@/server/customers/session";
 import { deleteAddressAction, setDefaultAddressAction, signOutAction } from "./actions";
@@ -117,7 +117,7 @@ async function AccountContent() {
                   <Link href={`/encargo/${request.id}`}>
                     <strong>{requestNumber(request)}</strong>
                   </Link>{" "}
-                  · {request.productType} · {requestStatusLabel[request.status]}
+                  · {request.productType} · {requestStatusLabel[requestStage(request)]}
                   {request.quoteMinor !== null && ` · ${formatPrice(request.quoteMinor / 100)}`}
                 </p>
                 <p className="muted">{argentinaTime(request.createdAt)}</p>

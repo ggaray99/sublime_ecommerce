@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
@@ -59,6 +60,12 @@ async function InventoryList({ searchParams }: { searchParams: PageProps<"/admin
       <Card padding="none">
         <div className={styles.list}>
           <InventoryFilters search={search} categories={categories} />
+          {search.products && (
+            <p className={styles.summary}>
+              Solo variantes de productos publicados.{" "}
+              <Link href={`${LIST}${inventorySearchToQuery(search, { products: undefined, page: 1 })}`}>Incluir borradores y archivados</Link>
+            </p>
+          )}
 
           {result.items.length > 0 ? (
             <InventoryListTable rows={result.items} />

@@ -8,9 +8,9 @@ import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { navGroups, isCurrentLink, legacyProductsHref, NAV_HOME, DESIGN_SYSTEM_LINK } from "../src/components/admin/shell/nav-items.ts";
-import { attentionGroups, loadDashboard, RECENT_ACTIVITY } from "../src/server/admin/dashboard.ts";
-import { createAdminRepository } from "../src/server/admin/repository.ts";
+import { loadDashboard, RECENT_ACTIVITY } from "../src/server/admin/dashboard.ts";
 import { createCustomRequestRepository } from "../src/server/custom-requests/repository.ts";
+import { searchInventory } from "../src/server/inventory/admin-inventory.ts";
 import { createOrderRepository } from "../src/server/orders/repository.ts";
 
 const files = (folder) => readdirSync(join("db", folder)).filter((n) => n.endsWith(".sql")).sort().map((n) => readFileSync(join("db", folder, n), "utf8"));
@@ -62,6 +62,7 @@ describe("side menu links", () => {
       "/admin/encargos",
       "/admin/clientes",
       "/admin/promociones",
+      "/admin/arrepentimientos",
       "/admin/productos",
       "/admin/inventario",
       "/admin/disenos",
@@ -103,44 +104,22 @@ describe("side menu links", () => {
   });
 });
 
-describe("attention groups", () => {
-  const zeroOrders = { pending_payment: 0, paid: 0, shipped: 0, fulfilled: 0, cancelled: 0, expired: 0, needs_review: 0 };
-  const zeroRequests = { received: 0, quoted: 0, accepted: 0, declined: 0, in_production: 0, delivered: 0, cancelled: 0 };
-
-  it("lists only what needs attention, with links to the filtered lists", () => {
-    const groups = attentionGroups({
-      orders: { ...zeroOrders, pending_payment: 2, needs_review: 1, paid: 3, shipped: 9 },
-      requests: { ...zeroRequests, received: 4, quoted: 7 },
-      stock: { sin: 5, bajo: 0 },
-    });
+describe("attention groups without data (PGlite)", () => {
+  it("keeps every group, empty, with its list link and empty message", async () => {
+    const db = new PGlite();
+    for (const text of files("migrations")) await db.exec(text);
+    const { attention } = await loadDashboard({ query: async (text, params) => (await db.query(text, params)).rows });
     assert.deepEqual(
-      groups.map((group) => [group.id, group.items.map((item) => [item.label, item.count, item.href])]),
+      attention.map((group) => [group.id, group.items.length, group.listHref]),
       [
-        [
-          "orders",
-          [
-            ["Pendientes de pago", 2, "/admin/pedidos?estado=pending_payment"],
-            ["En revisión", 1, "/admin/pedidos?estado=needs_review"],
-            ["Pago confirmado, sin enviar", 3, "/admin/pedidos?estado=paid"],
-          ],
-        ],
-        ["requests", [["Recibidos sin presupuesto", 4, "/admin/encargos?estado=received"]]],
-        ["stock", [["Sin stock", 5, "/admin/productos?stock=sin"]]],
-      ],
-    );
-  });
-
-  it("keeps every group, empty, when nothing needs attention", () => {
-    const groups = attentionGroups({ orders: zeroOrders, requests: zeroRequests, stock: { sin: 0, bajo: 0 } });
-    assert.deepEqual(
-      groups.map((group) => [group.id, group.items.length, group.listHref]),
-      [
+        ["problems", 0, "/admin/emails"],
         ["orders", 0, "/admin/pedidos"],
         ["requests", 0, "/admin/encargos"],
-        ["stock", 0, "/admin/productos"],
+        ["stock", 0, "/admin/inventario"],
       ],
     );
-    for (const group of groups) assert.ok(group.emptyMessage.startsWith("No hay"), group.emptyMessage);
+    for (const group of attention) assert.ok(group.emptyMessage.startsWith("No hay"), group.emptyMessage);
+    await db.close();
   });
 });
 
@@ -206,21 +185,18 @@ describe("dashboard data (PGlite)", () => {
 
   it("counts orders, requests and stock like the lists they link to", async () => {
     const data = await loadDashboard(sql);
-    const byId = Object.fromEntries(data.attention.map((group) => [group.id, Object.fromEntries(group.items.map((item) => [item.href, item.count]))]));
-    assert.deepEqual(byId.orders, {
-      "/admin/pedidos?estado=pending_payment": 1,
-      "/admin/pedidos?estado=needs_review": 1,
-      "/admin/pedidos?estado=paid": 2,
-    });
-    assert.deepEqual(byId.requests, { "/admin/encargos?estado=received": 2 });
+    const byId = Object.fromEntries(data.attention.map((group) => [group.id, Object.fromEntries(group.items.map((item) => [item.label, item.count]))]));
+    assert.equal(byId.orders["Pendientes de pago"], 1);
+    assert.equal(byId.orders["Retiros sin entregar"], 2);
+    assert.equal(byId.problems["Pedidos en revisión"], 1);
+    assert.deepEqual(byId.requests, { "Sin presupuestar": 2, "Presupuestos vencidos sin respuesta": 1 });
 
-    // Same definition as the products list filters (?stock=sin / ?stock=bajo).
-    const admin = createAdminRepository(sql);
-    const total = async (stock) => (await admin.searchProducts({ query: "", sort: "orden", page: 1, stock })).total;
-    const sin = await total("sin");
-    const bajo = await total("bajo");
-    assert.ok(sin >= 1 && bajo >= 1, `sin ${sin}, bajo ${bajo}`);
-    assert.deepEqual(byId.stock, { "/admin/productos?stock=sin": sin, "/admin/productos?stock=bajo": bajo });
+    // Same definition as the inventory list the cards link to.
+    for (const [label, state] of [["Variantes sin stock", "sin"], ["Variantes con stock bajo", "bajo"]]) {
+      const { total } = await searchInventory(sql, { query: "", state, products: "publicados", sort: "producto", page: 1 });
+      assert.ok(total >= 1, label);
+      assert.equal(byId.stock[label], total);
+    }
   });
 
   it("brings the latest activity entries, newest first", async () => {

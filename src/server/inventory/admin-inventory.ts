@@ -14,9 +14,9 @@ export type InventorySummary = {
   trackedProducts: number;
   /** Tracked, active variants. */
   trackedVariants: number;
-  /** Same count as Productos ?stock=sin and Inicio. */
+  /** Same count as Productos ?stock=sin. Inicio counts variants of published products instead. */
   outOfStockProducts: number;
-  /** Same count as Productos ?stock=bajo and Inicio. */
+  /** Same count as Productos ?stock=bajo. */
   lowStockProducts: number;
   /** Sum over tracked active variants of greatest(0, on_hand − reserved), like the store. */
   availableUnits: number;
@@ -116,8 +116,9 @@ export async function searchInventory(sql: QueryFn, search: InventorySearch & { 
            OR ($4 = 'sin' AND ${AVAILABLE} <= 0)
            OR ($4 = 'con' AND ${AVAILABLE} > 0)
            OR ($4 = 'bajo' AND ${AVAILABLE} BETWEEN 1 AND coalesce(p.low_stock_threshold, $5::int)))
-      AND (NOT $6::boolean OR coalesce(i.reserved, 0) > 0)`;
-  const params = [search.inactive === "todas", text, search.categoryId ?? null, search.state ?? null, LOW_STOCK, search.reserved === "con-reservas"];
+      AND (NOT $6::boolean OR coalesce(i.reserved, 0) > 0)
+      AND (NOT $7::boolean OR p.status = 'active')`;
+  const params = [search.inactive === "todas", text, search.categoryId ?? null, search.state ?? null, LOW_STOCK, search.reserved === "con-reservas", search.products === "publicados"];
 
   const [{ total }] = (await sql.query(`SELECT count(*)::int AS total ${where}`, params)) as { total: number }[];
   const pages = Math.max(1, Math.ceil(total / pageSize));
@@ -131,7 +132,7 @@ export async function searchInventory(sql: QueryFn, search: InventorySearch & { 
             ) AS cover_url
      ${where}
      ORDER BY ${SORTS[search.sort]}
-     LIMIT $7 OFFSET $8`,
+     LIMIT $8 OFFSET $9`,
     [...params, pageSize, (page - 1) * pageSize],
   )) as {
     id: string;

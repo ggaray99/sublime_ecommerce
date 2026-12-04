@@ -8,8 +8,8 @@ type Stat = { label: string; value: string; note: string; link?: { href: string;
 
 /**
  * The inventory summary. Each card says what it counts; the "Sin stock" and
- * "Stock bajo" product counts are the same numbers as Productos and Inicio and
- * link to that filtered list.
+ * "Stock bajo" product counts are the same numbers as Productos and link to that
+ * filtered list.
  */
 export function InventorySummaryCards({ summary }: { summary: InventorySummary }) {
   const stats: Stat[] = [

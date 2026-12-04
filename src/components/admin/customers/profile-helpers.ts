@@ -1,4 +1,4 @@
-import type { RequestKind, RequestStatus } from "../../../server/custom-requests/repository.ts";
+import type { RequestKind, RequestStage, RequestStatus } from "../../../server/custom-requests/repository.ts";
 import type { CustomerActivityEvent } from "../../../server/customers/profile.ts";
 import type { StateTone } from "../../../server/orders/status-view.ts";
 import { EVENT_KIND, actorLabel, argentinaDateTime, eventTone } from "../orders/detail-helpers.ts";
@@ -28,18 +28,19 @@ export function phoneHref(phone: string | null): string | null {
   return /\d/.test(digits) ? `tel:${digits}` : null;
 }
 
-const REQUEST_TONE: Record<RequestStatus, StateTone> = {
+const REQUEST_TONE: Record<RequestStage, StateTone> = {
   received: "attention",
   quoted: "info",
   accepted: "success",
   declined: "neutral",
   in_production: "info",
+  ready: "attention",
   delivered: "success",
   cancelled: "neutral",
 };
 
-/** Badge tone of an encargo status; unknown values are neutral. */
-export const requestStatusTone = (status: string): StateTone => REQUEST_TONE[status as RequestStatus] ?? "neutral";
+/** Badge tone of an encargo stage; unknown values are neutral. */
+export const requestStatusTone = (status: string): StateTone => REQUEST_TONE[status as RequestStage] ?? "neutral";
 
 const REQUEST_KIND: Record<RequestKind, string> = {
   free: "Encargo por formulario",

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { infoNav, mainNav } from "@/data/site";
+import { infoNav, mainNav, withdrawalLink } from "@/data/site";
 import { businessRows } from "@/server/settings/business";
 import { contactItems } from "@/server/settings/contact";
 import { getBusinessData, getContactSettings } from "@/server/settings/session";
@@ -42,7 +42,7 @@ export async function SiteFooter() {
       <nav aria-labelledby="footer-nav-info">
         <h2 id="footer-nav-info">Información</h2>
         <ul>
-          {infoNav.map((link) => (
+          {[...infoNav, withdrawalLink].map((link) => (
             <li key={link.href}>
               <Link href={link.href}>{link.label}</Link>
             </li>

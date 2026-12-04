@@ -29,6 +29,8 @@ const SORT_OPTIONS: SelectOption[] = [
 export function InventoryFilters({ search, categories }: { search: InventorySearch; categories: SelectOption[] }) {
   return (
     <AutoSubmitForm action={LIST} className={p.filters}>
+      {/* Set by the Inicio stock cards: kept while the other filters change. */}
+      {search.products && <input type="hidden" name="productos" value={search.products} />}
       <div className={p.search}>
         <Input
           type="search"

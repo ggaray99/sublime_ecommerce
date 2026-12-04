@@ -17,7 +17,7 @@ export type CustomerSummary = {
   /** Last session activity (sign-in or session refresh); null when there is no session left. */
   lastSeenAt: Date | null;
   orderCount: number;
-  /** Paid, shipped or delivered orders, and what they add up to (with shipping, minus discounts). */
+  /** Paid, shipped or delivered orders, and what they add up to (with shipping, minus discounts and recorded refunds). */
   paidOrderCount: number;
   spentMinor: number;
   lastOrderAt: Date | null;
@@ -60,6 +60,20 @@ const toSummary = (row: Row): CustomerSummary => ({
 
 const PAID = "('paid', 'shipped', 'fulfilled')";
 
+const ORDER_TOTAL = "(subtotal_minor - discount_minor + COALESCE(shipping_minor, 0))";
+
+/**
+ * What a paid order still counts (FROM orders): its total minus the refunds
+ * recorded on it. Money charged on top of the sale (a second or wrong-amount
+ * charge kept as a payment anomaly) is considered returned first, so refunding
+ * it leaves the sale whole.
+ */
+const NET_TOTAL = `${ORDER_TOTAL} - least(${ORDER_TOTAL}, greatest(0, refunded_minor - COALESCE((
+  SELECT sum(extra.amount_minor) FROM (
+    SELECT DISTINCT ON (a.external_id) a.amount_minor FROM payment_anomalies a
+    WHERE a.order_id = orders.id AND a.currency = 'ARS' AND a.kind IN ('double_charge', 'paid_cancelled', 'amount_mismatch')
+    ORDER BY a.external_id, a.id) AS extra), 0)))`;
+
 const SELECT = `
   SELECT u.id AS auth_user_id, c.id AS customer_id, COALESCE(NULLIF(c.full_name, ''), u.name) AS name, u.email, c.phone,
          EXISTS (SELECT 1 FROM admin_users a WHERE a.auth_user_id = u.id) AS is_admin,
@@ -73,7 +87,7 @@ const SELECT = `
   LEFT JOIN LATERAL (
     SELECT count(*) AS order_count,
            count(*) FILTER (WHERE status IN ${PAID}) AS paid_order_count,
-           COALESCE(sum(subtotal_minor - discount_minor + COALESCE(shipping_minor, 0)) FILTER (WHERE status IN ${PAID}), 0) AS spent_minor,
+           COALESCE(sum(${NET_TOTAL}) FILTER (WHERE status IN ${PAID}), 0) AS spent_minor,
            max(created_at) AS last_order_at
     FROM orders WHERE customer_id = c.id
   ) o ON true`;

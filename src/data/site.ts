@@ -25,6 +25,9 @@ export const infoNav: NavLink[] = [
   { href: "/politicas", label: "Políticas" },
 ];
 
+/** Always linked from the footer (consumers must find it). */
+export const withdrawalLink: NavLink = { href: "/arrepentimiento", label: "Botón de arrepentimiento" };
+
 export type InfoSection = {
   title: string;
   body: string;

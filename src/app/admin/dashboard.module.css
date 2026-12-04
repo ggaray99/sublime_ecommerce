@@ -50,7 +50,8 @@
   list-style: none;
 }
 
-.item {
+.item,
+.itemStatic {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -83,6 +84,34 @@
 }
 
 .itemDescription {
+  color: var(--sa-color-text-subdued);
+  font-size: var(--sa-font-size-sm);
+  line-height: var(--sa-line-height-sm);
+}
+
+.records {
+  display: grid;
+  gap: var(--sa-space-1);
+  margin: 0;
+  padding: 0 var(--sa-space-2);
+  list-style: none;
+}
+
+.record {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  color: var(--sa-color-text);
+  font-size: var(--sa-font-size-sm);
+}
+
+.record:focus-visible {
+  outline: 2px solid var(--sa-color-focus);
+  outline-offset: 0;
+}
+
+.note {
+  margin: var(--sa-space-4) 0 0;
   color: var(--sa-color-text-subdued);
   font-size: var(--sa-font-size-sm);
   line-height: var(--sa-line-height-sm);

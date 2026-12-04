@@ -6,7 +6,7 @@ import { Badge, Card, DataTable, EmptyState, Timeline, VisuallyHidden, type Data
 import { orderStatusLabel } from "@/components/orders/order-view";
 import { requestStatusLabel } from "@/components/requests/request-view";
 import { formatPrice } from "@/lib/format";
-import { requestNumber, type CustomRequest } from "@/server/custom-requests/repository";
+import { requestNumber, requestStage, type CustomRequest } from "@/server/custom-requests/repository";
 import type { CustomerSummary } from "@/server/customers/admin";
 import type { CustomerActivityEvent, GuestOrderMatch, GuestRequestMatch } from "@/server/customers/profile";
 import type { Address } from "@/server/customers/repository";
@@ -56,7 +56,7 @@ export function CustomerMetricsCard({ customer, reviewCount }: { customer: Custo
         <div>
           <dt>Total pagado</dt>
           <dd>{price(customer.spentMinor)}</dd>
-          <dd className={styles.metricNote}>pedidos pagados, enviados y entregados</dd>
+          <dd className={styles.metricNote}>pedidos pagados, enviados y entregados, menos reembolsos registrados</dd>
         </div>
         <div>
           <dt>Último pedido</dt>
@@ -152,7 +152,7 @@ export function CustomerRequestsCard({ requests, accountEmail, total, authUserId
                     <Link className={styles.recordLink} href={`/admin/encargos/${request.id}`}>
                       {requestNumber(request)}
                     </Link>
-                    <Badge tone={requestStatusTone(request.status)}>{requestLabel(request.status)}</Badge>
+                    <Badge tone={requestStatusTone(requestStage(request))}>{requestLabel(requestStage(request))}</Badge>
                     {differs && <Badge tone="warning">Contacto distinto</Badge>}
                     {request.quoteMinor !== null && (
                       <span className={styles.amount}>

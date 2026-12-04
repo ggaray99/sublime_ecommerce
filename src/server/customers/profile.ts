@@ -1,3 +1,4 @@
+import { requestStage, type RequestStatus } from "../custom-requests/repository.ts";
 import type { QueryFn } from "../db/client.ts";
 
 /*
@@ -87,11 +88,13 @@ export async function guestMatches(sql: QueryFn, email: string, limit = 20): Pro
       params,
     ) as Promise<{ id: string; number: number | string; status: string; created_at: Date | string; total_minor: number | string; contact_name: string; contact_email: string }[]>,
     sql.query(
-      `SELECT id::text, number, status, created_at, product_type, quantity, contact_name, contact_email
+      `SELECT id::text, number, status, finished_at, created_at, product_type, quantity, contact_name, contact_email
        FROM custom_requests WHERE customer_id IS NULL AND lower(contact_email) = lower($1)
        ORDER BY created_at DESC, id LIMIT $2`,
       params,
-    ) as Promise<{ id: string; number: number | string; status: string; created_at: Date | string; product_type: string; quantity: number; contact_name: string; contact_email: string }[]>,
+    ) as Promise<
+      { id: string; number: number | string; status: RequestStatus; finished_at: Date | null; created_at: Date | string; product_type: string; quantity: number; contact_name: string; contact_email: string }[]
+    >,
   ]);
   return {
     orders: orders.map((row) => ({
@@ -106,7 +109,7 @@ export async function guestMatches(sql: QueryFn, email: string, limit = 20): Pro
     requests: requests.map((row) => ({
       id: row.id,
       number: Number(row.number),
-      status: row.status,
+      status: requestStage({ status: row.status, finishedAt: row.finished_at }),
       createdAt: new Date(row.created_at),
       productType: row.product_type,
       quantity: Number(row.quantity),

@@ -22,7 +22,12 @@
 
 These have server code and safe empty defaults, but nothing in the panel edits them: carriers and their tracking templates, business legal data, and the home delivery switch.
 
-The withdrawal request ("botón de arrepentimiento") has its table and repository only. There is no public page, so nothing links to it. It is still required before launch.
+## Withdrawal requests ("botón de arrepentimiento")
+
+- Public form at `/arrepentimiento`, linked from the footer and open during maintenance. It shows a code (`ARR-…`).
+- It only records the request: no order, payment, refund or stock changes. No email is sent for it.
+- Staff handle them at `/admin/arrepentimientos` with a mandatory note; the admin home counts the pending ones.
+- The owner still has to validate the page wording against the legal obligations.
 
 ## Migration 0036
 

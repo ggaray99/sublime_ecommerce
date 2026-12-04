@@ -47,7 +47,7 @@ async function CustomerList({ searchParams }: { searchParams: PageProps<"/admin/
             <>
               <CustomerListTable customers={result.items} />
               <p id={TOTAL_NOTE_ID} className={customerStyles.note}>
-                Total pagado: pedidos pagados, enviados y entregados.
+                Total pagado: pedidos pagados, enviados y entregados, menos reembolsos registrados.
               </p>
             </>
           ) : filtered ? (

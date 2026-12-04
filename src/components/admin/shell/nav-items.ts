@@ -50,6 +50,7 @@ const GROUPS: NavGroup[] = [
       { href: "/admin/encargos", label: "Encargos", icon: "clipboard" },
       { href: "/admin/clientes", label: "Clientes", icon: "users" },
       { href: "/admin/promociones", label: "Promociones", icon: "tag" },
+      { href: "/admin/arrepentimientos", label: "Arrepentimientos", icon: "clipboard" },
     ],
   },
   {

@@ -15,9 +15,10 @@ import { adminAvailable, getCurrentAdmin } from "@/server/admin/session";
 import { formatMinor } from "@/server/custom-requests/money";
 import { orderNumber } from "@/server/orders/repository";
 import { requestNumber, requestStage } from "@/server/custom-requests/repository";
-import { parseRequestSearch, REQUEST_PAGE_SIZE, requestSearchToQuery } from "@/server/custom-requests/search";
+import { parseRequestSearch, REQUEST_PAGE_SIZE, REQUEST_VIEW_LABEL, requestSearchToQuery, searchRequestView } from "@/server/custom-requests/search";
 import { getCustomRequestRepository } from "@/server/custom-requests/session";
 import { getCustomerAdminRepository } from "@/server/customers/session";
+import { getSql } from "@/server/db/client";
 
 export const metadata: Metadata = {
   title: "Encargos · Administración",
@@ -33,13 +34,11 @@ async function Requests({ searchParams }: { searchParams: PageProps<"/admin/enca
   const search = parseRequestSearch(await searchParams);
   // ?cliente= narrows the list to one account (customer_id); an unknown value lists nothing.
   const account = search.clientId === undefined ? undefined : await getCustomerAdminRepository().get(search.clientId);
-  const result = await getCustomRequestRepository().search({
-    query: search.query,
-    stage: search.stage,
-    customerId: account === undefined ? undefined : (account?.customerId ?? null),
-    page: search.page,
-    pageSize: REQUEST_PAGE_SIZE,
-  });
+  const customerId = account === undefined ? undefined : (account?.customerId ?? null);
+  // ?vista= (linked from Inicio) lists what is not one stage: no tabs and no text search.
+  const result = search.view
+    ? { ...(await searchRequestView(getSql(), { view: search.view, customerId, page: search.page })), counts: null }
+    : await getCustomRequestRepository().search({ query: search.query, stage: search.stage, customerId, page: search.page, pageSize: REQUEST_PAGE_SIZE });
   const query = requestSearchToQuery(search, { page: result.page });
 
   return (
@@ -63,8 +62,17 @@ async function Requests({ searchParams }: { searchParams: PageProps<"/admin/enca
             <Link href={LIST}>Ver todos los encargos</Link>
           </p>
         )}
-        <RequestSearchForm search={search} />
-        <RequestTabs search={search} counts={result.counts} />
+        {search.view && (
+          <p className="panel panel--muted">
+            {REQUEST_VIEW_LABEL[search.view]}. <Link href={LIST}>Ver todos los encargos</Link>
+          </p>
+        )}
+        {result.counts && (
+          <>
+            <RequestSearchForm search={search} />
+            <RequestTabs search={search} counts={result.counts} />
+          </>
+        )}
         {result.items.length ? (
           // Another tab, search or page starts with nothing selected (key).
           <SelectableTable key={query} ids={result.items.map((request) => request.id)}>
@@ -132,7 +140,7 @@ async function Requests({ searchParams }: { searchParams: PageProps<"/admin/enca
           </SelectableTable>
         ) : (
           <p className="muted">
-            {search.query ? "No hay encargos con esta búsqueda." : `No hay encargos ${search.stage ? "en este estado" : "todavía"}.`}
+            {search.query ? "No hay encargos con esta búsqueda." : `No hay encargos ${search.view ? "en esta lista" : search.stage ? "en este estado" : "todavía"}.`}
           </p>
         )}
         {result.pages > 1 ? (

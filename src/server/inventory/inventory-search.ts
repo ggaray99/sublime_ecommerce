@@ -24,6 +24,8 @@ export type InventorySearch = {
   reserved?: "con-reservas";
   /** "todas": inactive variants too (hidden by default). */
   inactive?: "todas";
+  /** "publicados": only variants of published products (the Inicio stock cards). */
+  products?: "publicados";
   sort: InventorySort;
   page: number;
 };
@@ -84,12 +86,14 @@ const INVENTORY_KEYS = {
   categoryId: "categoria",
   reserved: "reservado",
   inactive: "activas",
+  products: "productos",
   sort: "orden",
   page: "pagina",
 } as const;
 
 export function parseInventorySearch(params: Params): InventorySearch {
   const categoryId = one(params, INVENTORY_KEYS.categoryId);
+  const products = pick(one(params, INVENTORY_KEYS.products), ["publicados"] as const);
   return {
     query: one(params, INVENTORY_KEYS.query).slice(0, 60),
     state: pick(one(params, INVENTORY_KEYS.state), INVENTORY_STATES),
@@ -97,6 +101,7 @@ export function parseInventorySearch(params: Params): InventorySearch {
     categoryId: /^[a-z0-9-]{1,40}$/.test(categoryId) ? categoryId : undefined,
     reserved: pick(one(params, INVENTORY_KEYS.reserved), ["con-reservas"] as const),
     inactive: pick(one(params, INVENTORY_KEYS.inactive), ["todas"] as const),
+    ...(products && { products }),
     sort: pick(one(params, INVENTORY_KEYS.sort), INVENTORY_SORTS) ?? "producto",
     page: pageNumber(one(params, INVENTORY_KEYS.page)),
   };
@@ -108,7 +113,7 @@ export const inventorySearchToQuery = (search: InventorySearch, patch: Partial<I
 
 /** Whether the list is narrowed by anything (sort and page do not narrow it). */
 export const hasActiveInventoryFilters = (search: InventorySearch) =>
-  Boolean(search.query || search.state || search.categoryId || search.reserved || search.inactive);
+  Boolean(search.query || search.state || search.categoryId || search.reserved || search.inactive || search.products);
 
 // ------------------------------------------------------------ movements
 

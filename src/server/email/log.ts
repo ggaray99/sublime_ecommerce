@@ -135,7 +135,8 @@ export function createEmailLog(sql: QueryFn) {
 
     /**
      * Takes the next due message for this run (one at a time, so a slow provider
-     * never lets the lock lapse). SKIP LOCKED keeps two runs from sending it twice;
+     * never lets the lock lapse): account and order mail first, marketing only
+     * when none of those is due, each oldest first. SKIP LOCKED keeps two runs from sending it twice;
      * a "sending" one whose lock lapsed belonged to a run that died.
      */
     async claim(): Promise<EmailMessage | null> {
@@ -144,7 +145,7 @@ export function createEmailLog(sql: QueryFn) {
          WHERE id = (
            SELECT id FROM email_messages
            WHERE retriable AND status IN ('pending', 'sending') AND next_attempt_at <= now() AND expires_at > now()
-           ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED
+           ORDER BY (category = 'marketing'), id LIMIT 1 FOR UPDATE SKIP LOCKED
          )
          RETURNING *`,
       )) as Row[];

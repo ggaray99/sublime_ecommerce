@@ -5,6 +5,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
+import { navGroups } from "../src/components/admin/shell/nav-items.ts";
+import { loadDashboard } from "../src/server/admin/dashboard.ts";
 import { createOrderRepository } from "../src/server/orders/repository.ts";
 import { createWithdrawalRepository, parseWithdrawal, withdrawalCode, withdrawalLimitRules, WithdrawalError } from "../src/server/orders/withdrawals.ts";
 
@@ -84,5 +86,12 @@ describe("withdrawal requests (PGlite)", () => {
     assert.equal(await withdrawals.countPending(), 1);
     const [row] = (await db.query("SELECT action FROM audit_logs ORDER BY id DESC LIMIT 1")).rows;
     assert.equal(row.action, "withdrawal.handled");
+  });
+
+  it("shows the pending ones on the admin home and links the list from the menu", async () => {
+    const { attention } = await loadDashboard(sql);
+    const card = attention.find((group) => group.id === "orders").items.find((item) => item.label === "Arrepentimientos pendientes");
+    assert.deepEqual([card?.count, card?.href], [await withdrawals.countPending(), "/admin/arrepentimientos?estado=pendientes"]);
+    assert.ok(navGroups("editor").flatMap((group) => group.links).some((link) => link.href === "/admin/arrepentimientos"));
   });
 });
